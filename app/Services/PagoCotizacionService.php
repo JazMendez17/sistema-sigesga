@@ -17,8 +17,15 @@ use Throwable;
 
 class PagoCotizacionService
 {
-    public function confirmar(PagoCotizacionIntento $intento, array $pagoMp): ?PagoCotizacion
-    {
+    public function confirmar(
+        PagoCotizacionIntento $intento,
+        array $pagoMp,
+        bool $notificarAlFinalizar = false
+    ): ?PagoCotizacion {
+        if (($pagoMp['status'] ?? null) !== 'approved') {
+            throw new RuntimeException('Solo se pueden confirmar pagos con estado aprobado en Mercado Pago.');
+        }
+
         $snapshot = is_array($intento->request_payload) ? $intento->request_payload : [];
         $montoEsperado = (float) ($snapshot['monto'] ?? 0);
         $monedaEsperada = (string) ($snapshot['moneda'] ?? 'MXN');
@@ -140,7 +147,18 @@ class PagoCotizacionService
         }
 
         if ($pago->wasRecentlyCreated) {
-            $this->notificarPagoConfirmado($pago);
+            if ($notificarAlFinalizar) {
+                $notificado = false;
+                app()->terminating(function () use (&$notificado, $pago): void {
+                    if ($notificado) {
+                        return;
+                    }
+                    $notificado = true;
+                    $this->notificarPagoConfirmado($pago);
+                });
+            } else {
+                $this->notificarPagoConfirmado($pago);
+            }
         }
 
         return $pago;
@@ -155,12 +173,21 @@ class PagoCotizacionService
                 ? 'pendiente'
                 : 'error');
 
-        DB::transaction(function () use ($intento, $pagoMp, $estado): void {
+        DB::transaction(function () use ($intento, $pagoMp, $estado, $estadoMp): void {
             $intentoBloqueado = PagoCotizacionIntento::whereKey($intento->id)
                 ->lockForUpdate()
                 ->firstOrFail();
 
             if ($intentoBloqueado->estado === 'aprobado') {
+                if (in_array($estadoMp, ['refunded', 'charged_back'], true)) {
+                    Log::warning('Mercado Pago notificó reembolso o contracargo sobre un pago ya aprobado', [
+                        'intento_id' => $intentoBloqueado->id,
+                        'cotizacion_id' => $intentoBloqueado->cotizacion_id,
+                        'payment_id' => $pagoMp['id'] ?? null,
+                        'status' => $estadoMp,
+                    ]);
+                }
+
                 return;
             }
 

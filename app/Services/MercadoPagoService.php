@@ -70,11 +70,22 @@ class MercadoPagoService
         return $base . '/' . ltrim($ruta, '/');
     }
 
+    public static function esUrlPublicaHttps(string $url): bool
+    {
+        if (!str_starts_with($url, 'https://')) {
+            return false;
+        }
+
+        $host = strtolower((string) parse_url($url, PHP_URL_HOST));
+
+        return $host !== '' && !in_array($host, ['localhost', '127.0.0.1', '::1'], true);
+    }
+
     public static function urlWebhook(string $referencia): ?string
     {
         $url = self::urlSitio('/mercadopago/webhook/' . rawurlencode($referencia));
 
-        return str_starts_with($url, 'https://') ? $url : null;
+        return self::esUrlPublicaHttps($url) ? $url : null;
     }
 
     public function crearPreferencia(
@@ -123,18 +134,18 @@ class MercadoPagoService
         ?int $usuarioId,
         array $config
     ): PagoCotizacionIntento {
-        $monto = round((float) $cotizacion->costo_total, 2);
         $reserva = DB::transaction(function () use (
             $cotizacion,
             $idempotencyKey,
             $usuarioId,
-            $monto,
             $config
         ): array {
             $cotizacionBloqueada = Cotizacione::with('cliente.usuario')
                 ->where('empresa_id', $cotizacion->empresa_id)
                 ->lockForUpdate()
                 ->findOrFail($cotizacion->id);
+
+            $monto = round((float) $cotizacionBloqueada->costo_total, 2);
 
             if ($cotizacionBloqueada->estatus === 'rechazado') {
                 throw ValidationException::withMessages([
@@ -167,6 +178,12 @@ class MercadoPagoService
                 ]);
             }
 
+            if ($intento?->estado === 'rechazado') {
+                throw ValidationException::withMessages([
+                    'mp_idempotency_key' => 'El intento anterior fue rechazado. Inicia un nuevo intento de pago.',
+                ]);
+            }
+
             $snapshot = is_array($intento?->request_payload) ? $intento->request_payload : [];
             if ($intento && isset($snapshot['monto'])
                 && round((float) $snapshot['monto'], 2) !== $monto) {
@@ -190,7 +207,7 @@ class MercadoPagoService
                 ->where(function ($query) {
                     $query->where('estado', 'pendiente')
                         ->orWhere(function ($subquery) {
-                            $subquery->whereIn('estado', ['creando', 'rechazado'])
+                            $subquery->where('estado', 'creando')
                                 ->where('updated_at', '>=', now()->subMinutes(10));
                         });
                 })
@@ -201,10 +218,10 @@ class MercadoPagoService
                 $snapshotActivo = is_array($intentoActivo->request_payload)
                     ? $intentoActivo->request_payload
                     : [];
-                $activoVigente = in_array($intentoActivo->estado, ['creando', 'pendiente'], true)
-                    || ($intentoActivo->estado === 'rechazado'
-                        && isset($snapshotActivo['expira_en'])
-                        && Carbon::parse($snapshotActivo['expira_en'])->greaterThan(now()->addMinute()));
+                $activoVigente = $intentoActivo->estado === 'creando'
+                    || ($intentoActivo->estado === 'pendiente'
+                        && (!isset($snapshotActivo['expira_en'])
+                            || Carbon::parse($snapshotActivo['expira_en'])->greaterThan(now()->addMinute())));
 
                 if ($activoVigente) {
                     if ($intentoActivo->checkout_url) {
@@ -233,9 +250,6 @@ class MercadoPagoService
             }
 
             $usuario = $usuarioId ? Usuario::find($usuarioId) : null;
-            $correo = $cotizacionBloqueada->cliente?->email
-                ?: $cotizacionBloqueada->cliente?->usuario?->email;
-            $correoValido = is_string($correo) && filter_var($correo, FILTER_VALIDATE_EMAIL);
 
             $intento->update([
                 'estado' => 'creando',
@@ -266,6 +280,7 @@ class MercadoPagoService
         }
 
         $snapshot = $intento->request_payload;
+        $retornoUrl = self::urlSitio('/panel/mercadopago/retorno/' . $intento->referencia);
         $payload = [
             'items' => [[
                 'id' => 'cotizacion-' . $cotizacion->id,
@@ -277,11 +292,10 @@ class MercadoPagoService
             ]],
             'external_reference' => $intento->referencia,
             'back_urls' => [
-                'success' => self::urlSitio('/panel/mercadopago/retorno/' . $intento->referencia),
-                'failure' => self::urlSitio('/panel/mercadopago/retorno/' . $intento->referencia),
-                'pending' => self::urlSitio('/panel/mercadopago/retorno/' . $intento->referencia),
+                'success' => $retornoUrl,
+                'failure' => $retornoUrl,
+                'pending' => $retornoUrl,
             ],
-            'auto_return' => 'approved',
             'statement_descriptor' => 'SIGESGA',
             'expires' => true,
             'expiration_date_from' => now()->toIso8601String(),
@@ -292,17 +306,20 @@ class MercadoPagoService
             ],
         ];
 
+        if (self::esUrlPublicaHttps($retornoUrl)) {
+            $payload['auto_return'] = 'approved';
+        }
+
         $nombreCliente = trim(implode(' ', array_filter([
             $cotizacion->cliente?->nombre,
             $cotizacion->cliente?->apellido_paterno,
         ])));
-        if ($nombreCliente !== '') {
-            $payload['payer']['name'] = $nombreCliente;
-        }
-
-        $correoCliente = $cotizacion->cliente?->email ?: $cotizacion->cliente?->usuario?->email;
-        if (is_string($correoCliente) && filter_var($correoCliente, FILTER_VALIDATE_EMAIL)) {
-            $payload['payer']['email'] = $correoCliente;
+        $emailCliente = trim((string) ($cotizacion->cliente?->email ?: $cotizacion->cliente?->usuario?->email ?: ''));
+        if ($nombreCliente !== '' && filter_var($emailCliente, FILTER_VALIDATE_EMAIL)) {
+            $payload['payer'] = [
+                'name' => $nombreCliente,
+                'email' => $emailCliente,
+            ];
         }
 
         $notificationUrl = self::urlWebhook($intento->referencia);
@@ -317,7 +334,10 @@ class MercadoPagoService
                 ->post(self::API_URL . '/checkout/preferences', $payload);
         } catch (ConnectionException $exception) {
             $this->marcarError($intento, 'No se pudo conectar con Mercado Pago. Intenta de nuevo.');
-            Log::warning('Error de conexión al crear preferencia de Mercado Pago', [
+            Log::warning('Mercado Pago preference connection failed', [
+                'referencia' => $intento->referencia,
+                'cotizacion_id' => $cotizacion->id,
+                'empresa_id' => $cotizacion->empresa_id,
                 'intento_id' => $intento->id,
                 'error' => $exception->getMessage(),
             ]);
@@ -340,9 +360,12 @@ class MercadoPagoService
                 ? Str::limit((string) ($resultado['message'] ?? $resultado['error'] ?? ''), 250)
                 : '';
             $this->marcarError($intento, $detalle ?: 'Mercado Pago no aceptó la creación del pago.');
-            Log::warning('Mercado Pago rechazó la creación de preferencia', [
+            Log::warning('Mercado Pago preference creation failed', [
+                'referencia' => $intento->referencia,
+                'cotizacion_id' => $cotizacion->id,
+                'empresa_id' => $cotizacion->empresa_id,
                 'intento_id' => $intento->id,
-                'http_status' => $response->status(),
+                'status' => $response->status(),
                 'detalle' => $detalle,
             ]);
 
@@ -376,9 +399,12 @@ class MercadoPagoService
             ->get(self::API_URL . '/v1/payments/' . rawurlencode($paymentId));
 
         if (!$response->successful() || !is_array($response->json())) {
-            Log::warning('No se pudo consultar un pago de Mercado Pago', [
+            Log::warning('Mercado Pago payment lookup failed', [
+                'referencia' => $intento->referencia,
+                'cotizacion_id' => $intento->cotizacion_id,
+                'empresa_id' => $intento->empresa_id,
                 'intento_id' => $intento->id,
-                'http_status' => $response->status(),
+                'status' => $response->status(),
             ]);
 
             throw new RuntimeException('Mercado Pago no devolvió el pago solicitado.');
@@ -448,6 +474,10 @@ class MercadoPagoService
         string $dataId,
         string $secret
     ): bool {
+        $signature = trim($signature);
+        $requestId = trim($requestId);
+        $dataId = strtolower(trim($dataId));
+
         if ($signature === '' || $requestId === '' || $dataId === '' || $secret === '') {
             return false;
         }
@@ -455,11 +485,12 @@ class MercadoPagoService
         $valores = [];
         foreach (explode(',', $signature) as $parte) {
             [$clave, $valor] = array_pad(explode('=', trim($parte), 2), 2, '');
-            $valores[$clave] = $valor;
+            $valores[strtolower(trim($clave))] = trim($valor);
         }
 
         $ts = $valores['ts'] ?? '';
-        if (!ctype_digit($ts) || !isset($valores['v1'])) {
+        $v1 = $valores['v1'] ?? '';
+        if (!ctype_digit($ts) || $v1 === '') {
             return false;
         }
 
@@ -468,11 +499,11 @@ class MercadoPagoService
             return false;
         }
 
-        $contenido = "id:{$dataId}:request:{$requestId}:ts:{$ts}";
+        $contenido = "id:{$dataId};request-id:{$requestId};ts:{$ts};";
         $esperado = hash_hmac('sha256', $contenido, $secret);
 
-        foreach (explode(',', $valores['v1']) as $firma) {
-            if (hash_equals($esperado, trim($firma))) {
+        foreach (explode(',', $v1) as $firma) {
+            if (hash_equals($esperado, strtolower(trim($firma)))) {
                 return true;
             }
         }

@@ -25,11 +25,21 @@ class MercadoPagoWebhookController extends Controller
         $config = MercadoPagoService::obtenerConfigMercadoPago((int) $intento->empresa_id);
         $secret = (string) ($config['webhook_secret'] ?? '');
         if ($secret === '') {
+            Log::warning('Mercado Pago webhook secret missing', [
+                'referencia' => $referencia,
+                'cotizacion_id' => $intento->cotizacion_id,
+                'empresa_id' => $intento->empresa_id,
+                'intento_id' => $intento->id,
+            ]);
+
             return response('', 503);
         }
 
-        $dataId = trim((string) ($request->query->get('data.id')
-            ?? $request->query->get('data_id', '')));
+        $rawDataId = $request->query('data.id')
+            ?? $request->query('data_id')
+            ?? data_get($request->all(), 'data.id');
+        $dataId = is_scalar($rawDataId) ? trim((string) $rawDataId) : '';
+
         $firmaValida = $mercadoPago->firmaWebhookValida(
             (string) $request->header('x-signature', ''),
             (string) $request->header('x-request-id', ''),
@@ -38,10 +48,23 @@ class MercadoPagoWebhookController extends Controller
         );
 
         if (!$firmaValida) {
+            Log::warning('Mercado Pago webhook signature invalid', [
+                'referencia' => $referencia,
+                'cotizacion_id' => $intento->cotizacion_id,
+                'empresa_id' => $intento->empresa_id,
+                'intento_id' => $intento->id,
+                'payment_id' => $dataId !== '' ? $dataId : null,
+            ]);
+
             return response('', 401);
         }
 
-        $tipo = (string) ($request->query('type') ?: $request->input('type'));
+        $rawTipo = $request->query('type')
+            ?: $request->query('topic')
+            ?: $request->input('type')
+            ?: $request->input('topic');
+        $tipo = is_scalar($rawTipo) ? strtolower(trim((string) $rawTipo)) : '';
+
         if ($tipo !== '' && $tipo !== 'payment') {
             return response('', 200);
         }
@@ -63,15 +86,27 @@ class MercadoPagoWebhookController extends Controller
             }
 
             if (($pagoMp['status'] ?? null) === 'approved') {
-                $pagos->confirmar($intento, $pagoMp);
+                $pagos->confirmar($intento, $pagoMp, notificarAlFinalizar: true);
             } else {
                 $pagos->registrarNoAprobado($intento, $pagoMp);
             }
 
+            Log::info('Mercado Pago webhook processed', [
+                'referencia' => $referencia,
+                'cotizacion_id' => $intento->cotizacion_id,
+                'empresa_id' => $intento->empresa_id,
+                'payment_id' => $dataId,
+                'status' => $pagoMp['status'] ?? null,
+            ]);
+
             return response('', 200);
         } catch (Throwable $exception) {
             Log::error('Error al procesar webhook de Mercado Pago', [
+                'referencia' => $referencia,
+                'cotizacion_id' => $intento->cotizacion_id,
+                'empresa_id' => $intento->empresa_id,
                 'intento_id' => $intento->id,
+                'payment_id' => $dataId,
                 'error' => $exception->getMessage(),
             ]);
 

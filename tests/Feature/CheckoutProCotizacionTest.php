@@ -167,22 +167,25 @@ class CheckoutProCotizacionTest extends TestCase
             ])->assertNotFound();
     }
 
-    public function test_reintento_reutiliza_el_checkout_rechazado_mientras_sigue_vigente(): void
+    public function test_reintento_crea_nuevo_intento_cuando_el_anterior_fue_rechazado(): void
     {
         $this->configurarMercadoPago();
-        Http::fake([
-            'https://api.mercadopago.com/checkout/preferences' => Http::response([
+        Http::fakeSequence()
+            ->push([
                 'id' => 'PREF-REINTENTO-001',
                 'sandbox_init_point' => 'https://sandbox.mercadopago.com/checkout/v1/pay/PREF-REINTENTO-001',
-            ], 201),
-        ]);
+            ], 201)
+            ->push([
+                'id' => 'PREF-REINTENTO-002',
+                'sandbox_init_point' => 'https://sandbox.mercadopago.com/checkout/v1/pay/PREF-REINTENTO-002',
+            ], 201);
 
         $ruta = route('panel.cotizaciones.pagar.cliente', ['id' => $this->cotizacion->id]);
-        $primera = $this->actingAs($this->clienteUser)
+        $this->actingAs($this->clienteUser)
             ->withHeader('X-Inertia', 'true')
             ->post($ruta, ['mp_idempotency_key' => self::IDEMPOTENCY_KEY])
-            ->assertStatus(409);
-        $checkoutUrl = $primera->headers->get('X-Inertia-Location');
+            ->assertStatus(409)
+            ->assertHeader('X-Inertia-Location', 'https://sandbox.mercadopago.com/checkout/v1/pay/PREF-REINTENTO-001');
 
         PagoCotizacionIntento::firstOrFail()->update(['estado' => 'rechazado']);
 
@@ -190,10 +193,10 @@ class CheckoutProCotizacionTest extends TestCase
             ->withHeader('X-Inertia', 'true')
             ->post($ruta, ['mp_idempotency_key' => (string) Str::uuid()])
             ->assertStatus(409)
-            ->assertHeader('X-Inertia-Location', $checkoutUrl);
+            ->assertHeader('X-Inertia-Location', 'https://sandbox.mercadopago.com/checkout/v1/pay/PREF-REINTENTO-002');
 
-        $this->assertDatabaseCount('pagos_cotizacion_intentos', 1);
-        Http::assertSentCount(1);
+        $this->assertDatabaseCount('pagos_cotizacion_intentos', 2);
+        Http::assertSentCount(2);
     }
 
     public function test_produccion_usa_init_point(): void
@@ -439,7 +442,7 @@ class CheckoutProCotizacionTest extends TestCase
         $requestId = 'request-vencida';
         $firma = hash_hmac(
             'sha256',
-            "id:" . self::PAYMENT_ID . ":request:{$requestId}:ts:{$ts}",
+            'id:' . strtolower(self::PAYMENT_ID) . ";request-id:{$requestId};ts:{$ts};",
             self::WEBHOOK_SECRET
         );
 
@@ -639,13 +642,52 @@ class CheckoutProCotizacionTest extends TestCase
         ];
     }
 
+    public function test_retorno_consulta_payment_id_primero_antes_de_buscar_por_referencia(): void
+    {
+        $this->configurarMercadoPago();
+        $intento = $this->crearIntento();
+        $pagoMp = $this->pagoAprobado($intento->referencia);
+        Http::fake([
+            'https://api.mercadopago.com/v1/payments/' . self::PAYMENT_ID => Http::response($pagoMp, 200),
+            'https://api.mercadopago.com/v1/payments/search*' => Http::response(['results' => []], 200),
+        ]);
+
+        $ruta = route('panel.mercadopago.retorno', ['referencia' => $intento->referencia]);
+        $this->actingAs($this->clienteUser)
+            ->get($ruta . '?payment_id=' . self::PAYMENT_ID . '&status=approved')
+            ->assertRedirect(route('panel.cotizaciones.show.cliente', ['id' => $this->cotizacion->id]))
+            ->assertSessionHas('success');
+
+        $this->assertSame('pagado', $this->cotizacion->fresh()->estatus_pago);
+        Http::assertSentCount(1);
+    }
+
+    public function test_webhook_acepta_data_id_y_topic_en_body_json(): void
+    {
+        $this->configurarMercadoPago();
+        $intento = $this->crearIntento();
+        $pagoMp = $this->pagoAprobado($intento->referencia);
+        Http::fake([
+            'https://api.mercadopago.com/v1/payments/' . self::PAYMENT_ID => Http::response($pagoMp, 200),
+        ]);
+
+        $this->postJson(
+            route('mercadopago.webhook', ['referencia' => $intento->referencia]),
+            ['topic' => 'payment', 'data' => ['id' => self::PAYMENT_ID]],
+            $this->headersFirmados()
+        )->assertOk();
+
+        $this->assertSame('aprobado', $intento->fresh()->estado);
+        $this->assertSame('pagado', $this->cotizacion->fresh()->estatus_pago);
+    }
+
     private function headersFirmados(): array
     {
         $ts = (string) now()->getTimestampMs();
         $requestId = 'request-prueba-001';
         $firma = hash_hmac(
             'sha256',
-            'id:' . self::PAYMENT_ID . ":request:{$requestId}:ts:{$ts}",
+            'id:' . strtolower(self::PAYMENT_ID) . ";request-id:{$requestId};ts:{$ts};",
             self::WEBHOOK_SECRET
         );
 

@@ -244,6 +244,14 @@ class CotizacionesController extends Controller
         $estatusPago = $cotizacion->estatus_pago ?: ($requierePagoTarjeta ? 'pendiente' : 'no_requerido');
         $ultimoPago = $cotizacion->ultimoPago;
         $mpConfig = MercadoPagoService::obtenerConfigMercadoPago((int) $cotizacion->empresa_id);
+        $intentoPendiente = $estatusPago !== 'pagado'
+            ? PagoCotizacionIntento::where('cotizacion_id', $cotizacion->id)
+                ->where('estado', 'pendiente')
+                ->whereNotNull('mercadopago_payment_id')
+                ->where('mercadopago_payment_id', '!=', '')
+                ->latest('id')
+                ->first()
+            : null;
 
         return Inertia::render('Panel/Cotizaciones/Show', [
             'mercadoPagoActivo' => $mpConfig['activo'],
@@ -256,6 +264,10 @@ class CotizacionesController extends Controller
                 'tiene_convenio' => !$requierePagoTarjeta,
                 'requiere_pago_tarjeta' => $requierePagoTarjeta,
                 'estatus_pago' => $estatusPago,
+                'pago_pendiente' => $intentoPendiente ? [
+                    'referencia' => $intentoPendiente->referencia,
+                    'payment_id' => $intentoPendiente->mercadopago_payment_id,
+                ] : null,
                 'pagada_at' => $cotizacion->pagada_at?->format('d/m/Y H:i'),
                 'pago' => $ultimoPago ? [
                     'id' => $ultimoPago->id,
@@ -505,13 +517,52 @@ class CotizacionesController extends Controller
             ? route('panel.cotizaciones.show.cliente', $intento->cotizacion_id)
             : route('panel.cotizaciones.show', $intento->cotizacion_id);
 
+        if ($intento->estado === 'aprobado' && $intento->pago_cotizacion_id) {
+            return redirect($rutaCotizacion)->with(
+                'success',
+                "Pago confirmado (Ref: {$intento->referencia}). Ya puedes continuar con la cotización."
+            );
+        }
+
+        $rawPaymentId = $request->query('payment_id') ?: $request->query('collection_id');
+        $paymentId = is_scalar($rawPaymentId) ? trim((string) $rawPaymentId) : '';
+
         try {
-            $pagoMp = $mercadoPago->buscarPagoPorReferencia($intento);
+            $pagoMp = null;
+            if ($paymentId !== '' && ctype_digit($paymentId)) {
+                try {
+                    $pagoDirecto = $mercadoPago->consultarPago($intento, $paymentId);
+                    if (($pagoDirecto['external_reference'] ?? null) === $intento->referencia) {
+                        $pagoMp = $pagoDirecto;
+                    }
+                } catch (\Throwable $exception) {
+                    Log::warning('Mercado Pago direct payment lookup fallback to search', [
+                        'referencia' => $referencia,
+                        'cotizacion_id' => $intento->cotizacion_id,
+                        'empresa_id' => $intento->empresa_id,
+                        'payment_id' => $paymentId,
+                        'error' => $exception->getMessage(),
+                    ]);
+                    $pagoMp = null;
+                }
+            }
+
+            if ($pagoMp === null) {
+                $pagoMp = $mercadoPago->buscarPagoPorReferencia($intento);
+            }
+
+            Log::info('Mercado Pago return processed', [
+                'referencia' => $referencia,
+                'cotizacion_id' => $intento->cotizacion_id,
+                'empresa_id' => $intento->empresa_id,
+                'payment_id' => $pagoMp['id'] ?? ($paymentId !== '' ? $paymentId : null),
+                'status' => $pagoMp['status'] ?? null,
+            ]);
 
             if ($pagoMp === null) {
                 return redirect($rutaCotizacion)->with(
-                    'error',
-                    'Mercado Pago todavía no registra un pago para este intento. No cambies de método hasta confirmar su estado.'
+                    'info',
+                    'Mercado Pago todavía está procesando o registrando tu pago. Espera la confirmación automática antes de intentar nuevamente.'
                 );
             }
 
@@ -544,15 +595,24 @@ class CotizacionesController extends Controller
 
             $estado = $pagos->registrarNoAprobado($intento, $pagoMp);
 
+            if ($estado === 'pendiente') {
+                return redirect($rutaCotizacion)->with(
+                    'info',
+                    'El pago sigue pendiente de confirmación. Te notificaremos automáticamente en cuanto Mercado Pago lo acredite.'
+                );
+            }
+
             return redirect($rutaCotizacion)->with(
-                $estado === 'rechazado' ? 'error' : 'info',
-                $estado === 'rechazado'
-                    ? 'Mercado Pago no aprobó el pago. Puedes intentar con otro método.'
-                    : 'El pago sigue pendiente de confirmación. Mercado Pago te avisará cuando cambie su estado.'
+                'error',
+                'Mercado Pago no aprobó el pago. Puedes intentar con otro método.'
             );
         } catch (\Throwable $exception) {
             Log::error('No se pudo reconciliar el retorno de Mercado Pago', [
+                'referencia' => $referencia,
+                'cotizacion_id' => $intento->cotizacion_id,
+                'empresa_id' => $intento->empresa_id,
                 'intento_id' => $intento->id,
+                'payment_id' => $paymentId !== '' ? $paymentId : null,
                 'error' => $exception->getMessage(),
             ]);
 

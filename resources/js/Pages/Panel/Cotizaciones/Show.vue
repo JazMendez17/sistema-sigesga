@@ -64,7 +64,12 @@ function pagarConMercadoPago() {
     ? route('panel.cotizaciones.pagar.cliente', { id: props.cotizacion.id })
     : route('panel.cotizaciones.pagar', { id: props.cotizacion.id })
 
-  pagoForm.post(ruta, { preserveScroll: true })
+  pagoForm.post(ruta, {
+    preserveScroll: true,
+    onError: () => {
+      pagoForm.mp_idempotency_key = nuevaClaveIdempotencia()
+    },
+  })
 }
 
 function formato(val) { return val || '—' }
@@ -182,6 +187,13 @@ function moneda(val) { return Number(val || 0).toFixed(2) }
               <p class="text-gray-500">Total a pagar</p>
               <p class="text-2xl font-bold text-[var(--color-primary)]">${{ moneda(cotizacion?.total_estimado) }} MXN</p>
               <p class="text-xs text-gray-500">Cotización {{ formato(cotizacion?.folio) }}</p>
+            </div>
+
+            <div v-if="cotizacion?.pago_pendiente" class="rounded-xl border border-amber-200 bg-amber-50 p-3.5 text-sm text-amber-800 space-y-1">
+              <p class="font-semibold">Pago pendiente de confirmación</p>
+              <p class="text-xs leading-relaxed">
+                Mercado Pago registró un pago en proceso (Ref: <span class="font-mono">{{ cotizacion.pago_pendiente.referencia }}</span>). Te notificaremos automáticamente cuando se acredite; evita pagar de nuevo mientras se confirma.
+              </p>
             </div>
 
             <form v-if="mercadoPagoActivo" @submit.prevent="pagarConMercadoPago" class="space-y-3">
