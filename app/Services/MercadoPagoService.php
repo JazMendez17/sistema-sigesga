@@ -348,9 +348,17 @@ class MercadoPagoService
         }
 
         $resultado = $response->json();
-        $urlCheckout = $config['modo'] === 'produccion'
-            ? ($resultado['init_point'] ?? null)
-            : ($resultado['sandbox_init_point'] ?? null);
+        $urlCheckout = $resultado['init_point']
+            ?? $resultado['sandbox_init_point']
+            ?? null;
+
+        Log::info('Checkout URL creada', [
+            'modo' => $config['modo'],
+            'referencia' => $intento->referencia,
+            'init_point' => $resultado['init_point'] ?? null,
+            'sandbox_init_point' => $resultado['sandbox_init_point'] ?? null,
+            'checkout_url_final' => $urlCheckout,
+        ]);
 
         if (!$response->successful()
             || !is_string($urlCheckout)
