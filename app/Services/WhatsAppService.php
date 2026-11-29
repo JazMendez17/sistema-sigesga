@@ -61,18 +61,30 @@ class WhatsAppService
             'phone_number_id' => $phoneNumberId !== '' ? $phoneNumberId : null,
             'waba_id' => trim((string) ($cfg['waba_id'] ?? '')) ?: null,
             'telefono' => trim((string) ($cfg['telefono'] ?? '')) ?: null,
+            'template_name' => trim((string) ($cfg['template_name'] ?? '')) ?: null,
+            'template_lang' => trim((string) ($cfg['template_lang'] ?? 'es_MX')) ?: 'es_MX',
         ];
     }
 
     /** Envía un mensaje de texto por WhatsApp (compatible con llamadas booleanas existentes). */
-    public function enviarTexto(int $empresaId, ?string $telefonoDestino, string $mensaje, bool $previewUrl = true): bool
-    {
-        return $this->enviarTextoDetallado($empresaId, $telefonoDestino, $mensaje, $previewUrl)['ok'];
+    public function enviarTexto(
+        int $empresaId,
+        ?string $telefonoDestino,
+        string $mensaje,
+        bool $previewUrl = true,
+        ?string $nombreDestinatario = null
+    ): bool {
+        return $this->enviarTextoDetallado($empresaId, $telefonoDestino, $mensaje, $previewUrl, $nombreDestinatario)['ok'];
     }
 
-    /** Envía un mensaje de texto y devuelve estado, message_id de Meta y detalle de error si falla. */
-    public function enviarTextoDetallado(int $empresaId, ?string $telefonoDestino, string $mensaje, bool $previewUrl = true): array
-    {
+    /** Envía un mensaje de texto (o plantilla aprobada si está configurada) y devuelve resultado detallado. */
+    public function enviarTextoDetallado(
+        int $empresaId,
+        ?string $telefonoDestino,
+        string $mensaje,
+        bool $previewUrl = true,
+        ?string $nombreDestinatario = null
+    ): array {
         $telefono = $this->normalizarTelefono($telefonoDestino);
         if ($telefono === null) {
             return ['ok' => false, 'message_id' => null, 'error' => 'Número de teléfono destino inválido o vacío.'];
@@ -81,6 +93,19 @@ class WhatsAppService
         $config = self::obtenerConfig($empresaId);
         if (!$config['activo']) {
             return ['ok' => false, 'message_id' => null, 'error' => 'La integración de WhatsApp no está activa o falta Token / Phone Number ID.'];
+        }
+
+        if (!empty($config['template_name'])) {
+            $nombreLimpio = $this->sanitizarParametroPlantilla($nombreDestinatario ?: 'Usuario', 60);
+            $mensajeLimpio = $this->sanitizarParametroPlantilla($mensaje, 950);
+
+            return $this->enviarPlantilla(
+                $empresaId,
+                $telefonoDestino,
+                $config['template_name'],
+                [$nombreLimpio, $mensajeLimpio],
+                $config['template_lang']
+            );
         }
 
         return $this->enviarPayload($empresaId, $config, [
@@ -213,7 +238,7 @@ class WhatsAppService
             return ['ok' => false, 'message_id' => null, 'error' => 'El usuario no tiene teléfono registrado.'];
         }
 
-        return $this->enviarTextoDetallado($empresaId, $telefono, $mensaje, $previewUrl);
+        return $this->enviarTextoDetallado($empresaId, $telefono, $mensaje, $previewUrl, $usuario->name);
     }
 
     /** Envía un mensaje de prueba desde el panel de Integraciones para verificar la API. */
@@ -261,11 +286,12 @@ class WhatsAppService
             return null;
         }
 
-        $candidatos = [
-            $usuario->telefono,
-            $usuario->relationLoaded('empleado') ? $usuario->empleado?->telefono : $usuario->empleado()->value('telefono'),
-            $usuario->relationLoaded('clientes') ? $usuario->clientes->first()?->telefono : $usuario->clientes()->value('telefono'),
-        ];
+        $telEmpleado = $usuario->relationLoaded('empleado') ? $usuario->empleado?->telefono : $usuario->empleado()->value('telefono');
+        $telCliente = $usuario->relationLoaded('clientes') ? $usuario->clientes->first()?->telefono : $usuario->clientes()->value('telefono');
+
+        $candidatos = $usuario->rol === 'operador'
+            ? [$telEmpleado, $usuario->telefono, $telCliente]
+            : [$usuario->telefono, $telEmpleado, $telCliente];
 
         foreach ($candidatos as $telefono) {
             if ($this->normalizarTelefono($telefono) !== null) {
@@ -290,6 +316,16 @@ class WhatsAppService
         return null;
     }
 
+    /** Meta rechaza saltos de línea, tabuladores o >4 espacios consecutivos en parámetros de plantillas (#132018). */
+    private function sanitizarParametroPlantilla(string $texto, int $maxLongitud): string
+    {
+        $limpio = preg_replace('/[\r\n\t]+/', ' · ', trim($texto)) ?? '';
+        $limpio = preg_replace('/ {2,}/', ' ', $limpio) ?? '';
+        $limpio = trim($limpio, " ·");
+
+        return mb_substr($limpio !== '' ? $limpio : 'SIGESGA', 0, $maxLongitud);
+    }
+
     private function enviarPayload(int $empresaId, array $config, array $payload): array
     {
         try {
@@ -300,7 +336,7 @@ class WhatsAppService
 
             if ($response->failed()) {
                 $detalle = (string) ($response->json('error.message') ?? 'Error al comunicarse con Meta WhatsApp API.');
-                Log::warning('Error al enviar mensaje de WhatsApp', [
+                Log::error('Error al enviar mensaje de WhatsApp', [
                     'empresa_id' => $empresaId,
                     'status' => $response->status(),
                     'error' => $detalle,

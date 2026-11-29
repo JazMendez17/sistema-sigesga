@@ -40,7 +40,9 @@ class NotificacionObserver
             $resultado = $whatsApp->enviarTextoDetallado(
                 (int) $notificacion->empresa_id,
                 $telefono,
-                "SIGESGA: {$notificacion->mensaje}"
+                "SIGESGA: {$notificacion->mensaje}",
+                true,
+                $usuario->name
             );
 
             $notificacion->forceFill([

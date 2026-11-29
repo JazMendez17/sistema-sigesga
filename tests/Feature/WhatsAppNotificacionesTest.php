@@ -336,4 +336,43 @@ class WhatsAppNotificacionesTest extends TestCase
                 && str_ends_with($data['document']['filename'] ?? '', '.pdf');
         });
     }
+
+    public function test_envio_usa_plantilla_aprobada_y_sanitiza_saltos_de_linea_cuando_esta_configurada(): void
+    {
+        EmpresaIntegracione::where('empresa_id', $this->empresa->id)
+            ->where('proveedor', 'whatsapp')
+            ->update([
+                'configuracion_json' => [
+                    'telefono' => '525511223344',
+                    'phone_number_id' => self::PHONE_NUMBER_ID,
+                    'template_name' => 'aviso_servicio_sigesga',
+                ],
+            ]);
+
+        Http::fake([
+            'https://graph.facebook.com/v21.0/' . self::PHONE_NUMBER_ID . '/messages' => Http::response([
+                'messages' => [['id' => 'wamid.TPL001']],
+            ], 200),
+        ]);
+
+        $res = app(\App\Services\WhatsAppService::class)->enviarTextoDetallado(
+            $this->empresa->id,
+            '5610350276',
+            "Línea 1\nLínea 2\tcon   espacios",
+            true,
+            'David Operador'
+        );
+
+        $this->assertTrue($res['ok']);
+        Http::assertSent(function (Request $request) {
+            $data = $request->data();
+            $params = $data['template']['components'][0]['parameters'] ?? [];
+
+            return ($data['type'] ?? null) === 'template'
+                && ($data['template']['name'] ?? null) === 'aviso_servicio_sigesga'
+                && ($data['template']['language']['code'] ?? null) === 'es_MX'
+                && ($params[0]['text'] ?? null) === 'David Operador'
+                && ($params[1]['text'] ?? null) === 'Línea 1 · Línea 2 · con espacios';
+        });
+    }
 }

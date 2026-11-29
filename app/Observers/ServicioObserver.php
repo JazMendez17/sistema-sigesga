@@ -50,7 +50,10 @@ class ServicioObserver
 
     public function updated(Servicio $servicio): void
     {
-        if (!$servicio->isDirty('estado')) {
+        $cambioEstado = $servicio->isDirty('estado');
+        $cambioOperador = $servicio->isDirty('operador_id') && $servicio->estado === 'asignado';
+
+        if (!$cambioEstado && !$cambioOperador) {
             return;
         }
 
@@ -63,6 +66,11 @@ class ServicioObserver
         $unidad = $servicio->unidad?->placas ?? 'N/A';
         $kms = $servicio->kms_termino_servicio ?? '—';
         $actor = $this->actor();
+
+        if (!$cambioEstado && $cambioOperador) {
+            $this->enviarRutaAsignadaOperadorWhatsApp($servicio, $folio, $unidad);
+            return;
+        }
 
         match ($estado) {
             'asignado' => $this->notificarAsignacion($servicio, $folio, $folioCot, $operadorNombre, $unidad, $clienteUsuarioId, $operadorId),
@@ -137,7 +145,8 @@ class ServicioObserver
             (int) $servicio->empresa_id,
             $telefonoOperador,
             implode("\n", $lineas),
-            true
+            true,
+            $empleado?->nombre ?: 'Operador'
         );
     }
 

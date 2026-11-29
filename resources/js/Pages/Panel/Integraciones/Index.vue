@@ -22,6 +22,7 @@ const form = useForm({
   telefono: '',
   phone_number_id: '',
   waba_id: '',
+  template_name: '',
 })
 
 const pruebaWhatsAppForm = useForm({
@@ -74,6 +75,7 @@ function abrirConfig(item) {
   form.telefono = c.telefono || ''
   form.phone_number_id = c.phone_number_id || ''
   form.waba_id = c.waba_id || ''
+  form.template_name = c.template_name || ''
   pruebaWhatsAppForm.clearErrors()
   pruebaWhatsAppForm.telefono_prueba = c.telefono || ''
 }
@@ -106,6 +108,7 @@ function guardarConfig() {
       telefono: form.telefono,
       phone_number_id: form.phone_number_id,
       waba_id: form.waba_id,
+      template_name: form.template_name,
     }
   }
 
@@ -294,6 +297,17 @@ function guardarConfig() {
                 placeholder="Ej. 1607800507139057 (opcional)"
                 class="w-full bg-[#E8EDF2] text-gray-800 rounded-2xl px-4 py-2.5 text-sm shadow-[inset_4px_4px_8px_#d0d5da,inset_-4px_-4px_8px_#ffffff] focus:outline-none focus:ring-2 focus:ring-indigo-300"
               />
+            </div>
+
+            <div>
+              <label class="block text-xs font-semibold text-gray-600 uppercase mb-1">Plantilla aprobada en Meta (opcional)</label>
+              <input
+                v-model="form.template_name"
+                type="text"
+                placeholder="Ej. aviso_servicio_sigesga"
+                class="w-full bg-[#E8EDF2] text-gray-800 rounded-2xl px-4 py-2.5 text-sm shadow-[inset_4px_4px_8px_#d0d5da,inset_-4px_-4px_8px_#ffffff] focus:outline-none focus:ring-2 focus:ring-indigo-300"
+              />
+              <p class="text-[11px] text-gray-500 mt-1">Si escribes el nombre de tu plantilla de Utilidad aprobada (con 2 variables: nombre y mensaje), los avisos llegarán a cualquier número sin depender de la ventana de 24 h.</p>
             </div>
 
             <div>

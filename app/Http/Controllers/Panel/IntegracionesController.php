@@ -90,6 +90,7 @@ class IntegracionesController extends Controller
                         'telefono' => $cfg['telefono'] ?? '',
                         'phone_number_id' => $cfg['phone_number_id'] ?? '',
                         'waba_id' => $cfg['waba_id'] ?? '',
+                        'template_name' => $cfg['template_name'] ?? '',
                     ],
                 ];
             });
@@ -119,6 +120,7 @@ class IntegracionesController extends Controller
             'telefono' => 'nullable|string|max:30',
             'phone_number_id' => 'nullable|string|max:120',
             'waba_id' => 'nullable|string|max:120',
+            'template_name' => 'nullable|string|max:120',
         ], [
             'correo.email' => 'Ingresa un correo electrónico válido.',
             'puerto.between' => 'El puerto debe estar entre 1 y 65535.',
@@ -141,7 +143,7 @@ class IntegracionesController extends Controller
         $camposOpcionales = match ($integracion->proveedor) {
             'mercadopago' => ['modo'],
             'gmail' => ['correo', 'nombre_remitente'],
-            'whatsapp' => ['telefono', 'phone_number_id', 'waba_id'],
+            'whatsapp' => ['telefono', 'phone_number_id', 'waba_id', 'template_name'],
             default => [],
         };
 
