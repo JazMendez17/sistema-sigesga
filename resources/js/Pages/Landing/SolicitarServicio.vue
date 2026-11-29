@@ -7,11 +7,12 @@ useTheme()
 
 const page = usePage()
 const flashSuccess = computed(() => page.props.flash?.success || '')
+const authUser = computed(() => page.props.auth?.user || null)
 
 const form = useForm({
-    nombre: '',
-    telefono: '',
-    email: '',
+    nombre: authUser.value?.name || '',
+    telefono: authUser.value?.telefono || '',
+    email: authUser.value?.email || '',
     ubicacion: '',
     tipo_servicio: '',
     descripcion: '',
@@ -100,8 +101,8 @@ const submitForm = () => {
                 </form>
 
                 <div class="mt-6 text-center">
-                    <a href="/" class="text-sm text-gray-500 hover:text-[var(--color-text)] transition-colors">
-                        ← Volver al inicio
+                    <a :href="authUser ? '/panel/mis-cotizaciones' : '/'" class="text-sm text-gray-500 hover:text-[var(--color-text)] transition-colors">
+                        {{ authUser ? '← Volver a Mis Cotizaciones' : '← Volver al inicio' }}
                     </a>
                 </div>
             </div>

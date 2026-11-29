@@ -23,6 +23,32 @@ class ClientesController extends Controller
     {
         $empresaId = Auth::user()->empresa_id;
 
+        // Garantiza que usuarios con rol cliente creados desde Registro o Usuarios aparezcan en Clientes
+        $usuariosClienteSinFicha = Usuario::where('empresa_id', $empresaId)
+            ->where('rol', 'cliente')
+            ->whereDoesntHave('clientes')
+            ->get();
+
+        foreach ($usuariosClienteSinFicha as $u) {
+            $existentePorEmail = !empty($u->email)
+                ? Cliente::where('empresa_id', $empresaId)->where('email', $u->email)->whereNull('usuario_id')->first()
+                : null;
+
+            if ($existentePorEmail) {
+                $existentePorEmail->update(['usuario_id' => $u->id]);
+            } else {
+                Cliente::create([
+                    'empresa_id' => $empresaId,
+                    'usuario_id' => $u->id,
+                    'nombre' => $u->name ?: 'Cliente',
+                    'email' => $u->email,
+                    'telefono' => $u->telefono,
+                    'tipo_cliente' => 'persona_fisica',
+                    'nacionalidad' => 'Mexicana',
+                ]);
+            }
+        }
+
         $clientes = Cliente::with('aseguradora')
             ->where('empresa_id', $empresaId)
             ->latest()

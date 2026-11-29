@@ -129,7 +129,8 @@ class UsuariosController extends Controller
         $data['empresa_id'] = $actor->empresa_id;
         $data['email_verified_at'] = now();
 
-        Usuario::create($data);
+        $usuario = Usuario::create($data);
+        $this->asegurarFichaCliente($usuario);
 
         return redirect()->route('panel.usuarios.index')
             ->with('success', 'Usuario creado correctamente');
@@ -272,8 +273,40 @@ class UsuariosController extends Controller
         }
 
         $usuario->update(['rol' => $request->rol]);
+        $this->asegurarFichaCliente($usuario);
 
         return back()->with('success', 'Rol actualizado correctamente');
+    }
+
+    /** Crea o vincula una ficha en clientes cuando el usuario tiene rol cliente. */
+    private function asegurarFichaCliente(Usuario $usuario): void
+    {
+        if ($usuario->rol !== 'cliente' || !$usuario->empresa_id) {
+            return;
+        }
+
+        if (Cliente::where('empresa_id', $usuario->empresa_id)->where('usuario_id', $usuario->id)->exists()) {
+            return;
+        }
+
+        $existentePorEmail = !empty($usuario->email)
+            ? Cliente::where('empresa_id', $usuario->empresa_id)->where('email', $usuario->email)->whereNull('usuario_id')->first()
+            : null;
+
+        if ($existentePorEmail) {
+            $existentePorEmail->update(['usuario_id' => $usuario->id]);
+            return;
+        }
+
+        Cliente::create([
+            'empresa_id' => $usuario->empresa_id,
+            'usuario_id' => $usuario->id,
+            'nombre' => $usuario->name ?: 'Cliente',
+            'email' => $usuario->email,
+            'telefono' => $usuario->telefono,
+            'tipo_cliente' => 'persona_fisica',
+            'nacionalidad' => 'Mexicana',
+        ]);
     }
 
     public function desbloquear($id)

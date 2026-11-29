@@ -9,7 +9,16 @@ defineProps({ cotizaciones: Array })
 <template>
   <AppLayout>
     <div class="space-y-6">
-      <h1 class="text-2xl font-bold text-gray-800">Mis Cotizaciones</h1>
+      <div class="flex flex-wrap items-center justify-between gap-3">
+        <h1 class="text-2xl font-bold text-gray-800">Mis Cotizaciones</h1>
+        <button
+          type="button"
+          @click="router.visit(route('solicitar'))"
+          class="rounded-2xl bg-[var(--color-primary,#4F46E5)] px-5 py-2.5 text-sm font-semibold text-white shadow-md transition-all hover:opacity-90"
+        >
+          + Solicitar Cotización
+        </button>
+      </div>
       <div v-if="cotizaciones?.length" class="rounded-3xl bg-[#EEF2F7] overflow-hidden shadow-[8px_8px_16px_#d0d5da,-8px_-8px_16px_#ffffff]">
         <table class="w-full">
           <thead>

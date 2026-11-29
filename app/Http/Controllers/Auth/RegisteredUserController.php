@@ -5,6 +5,7 @@
 namespace App\Http\Controllers\Auth;
 
 use App\Http\Controllers\Controller;
+use App\Models\Cliente;
 use App\Models\Empresa;
 use App\Models\Usuario;
 use Illuminate\Auth\Events\Registered;
@@ -61,6 +62,17 @@ class RegisteredUserController extends Controller
             'password' => $request->password,
             'rol' => 'cliente',
         ]);
+
+        Cliente::firstOrCreate(
+            ['empresa_id' => $empresaId, 'usuario_id' => $user->id],
+            [
+                'nombre' => $user->name,
+                'email' => $user->email,
+                'telefono' => $user->telefono,
+                'tipo_cliente' => 'persona_fisica',
+                'nacionalidad' => 'Mexicana',
+            ]
+        );
 
         event(new Registered($user));
 
