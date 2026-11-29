@@ -281,6 +281,9 @@ Route::middleware(['auth'])->prefix('panel')->name('panel.')->group(function () 
     Route::middleware('role:superadmin')->group(function () {
         Route::get('/integraciones', [IntegracionesController::class, 'index'])->name('integraciones.index');
         Route::put('/integraciones/{id}', [IntegracionesController::class, 'update'])->whereNumber('id')->name('integraciones.update');
+        Route::post('/integraciones/whatsapp/probar', [IntegracionesController::class, 'probarWhatsApp'])
+            ->middleware('throttle:10,1')
+            ->name('integraciones.whatsapp.probar');
     });
 
     // === Rutas del perfil y notificaciones (todos los roles autenticados) ===

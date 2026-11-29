@@ -5,6 +5,7 @@ namespace App\Observers;
 use App\Models\Notificacione;
 use App\Models\Servicio;
 use App\Models\Usuario;
+use App\Services\WhatsAppService;
 
 // Observer: Notificaciones personalizadas por rol en cada evento del servicio
 class ServicioObserver
@@ -32,8 +33,11 @@ class ServicioObserver
         if ($servicio->estado === 'asignado') {
             $this->notificar($servicio, $clienteUsuarioId,
                 "Tu cotización {$folioCot} fue aprobada (Servicio {$folio}). Chofer: {$operadorNombre} | Unidad: {$unidad}.");
-            $this->notificar($servicio, $operadorId,
-                "Nuevo servicio asignado: {$folio}. Origen: {$origen}. Toca para ver la ruta.");
+            WhatsAppService::sinReenvioAutomatico(function () use ($servicio, $operadorId, $folio, $origen): void {
+                $this->notificar($servicio, $operadorId,
+                    "Nuevo servicio asignado: {$folio}. Origen: {$origen}. Toca para ver la ruta.");
+            });
+            $this->enviarRutaAsignadaOperadorWhatsApp($servicio, $folio, $unidad);
             $this->notificarRoles($servicio, self::ROLES_GESTION,
                 "{$actor} asignó al operador {$operadorNombre} (Unidad: {$unidad}) al servicio {$folio}.");
         } else {
@@ -86,8 +90,55 @@ class ServicioObserver
     {
         $actor = $this->actor();
         $this->notificar($s, $clienteId, "Tu cotización {$folioCot} fue aprobada (Servicio {$folio}). Chofer: {$opNombre} | Unidad: {$unidad}.");
-        $this->notificar($s, $operadorId, "Nuevo servicio asignado: {$folio}. Unidad: {$unidad}. Toca para ver la ruta.");
+        WhatsAppService::sinReenvioAutomatico(function () use ($s, $operadorId, $folio, $unidad): void {
+            $this->notificar($s, $operadorId, "Nuevo servicio asignado: {$folio}. Unidad: {$unidad}. Toca para ver la ruta.");
+        });
+        $this->enviarRutaAsignadaOperadorWhatsApp($s, $folio, $unidad);
         $this->notificarRoles($s, self::ROLES_GESTION, "{$actor} asignó al operador {$opNombre} (Unidad: {$unidad}) al servicio {$folio}.");
+    }
+
+    /** Envía al operador por WhatsApp el detalle del servicio asignado con la ruta exacta seleccionada por el cliente. */
+    protected function enviarRutaAsignadaOperadorWhatsApp(Servicio $servicio, string $folio, string $unidad): void
+    {
+        $servicio->loadMissing(['cotizacion.cliente.usuario', 'operador.empleado.usuario', 'unidad']);
+        $empleado = $servicio->operador?->empleado;
+        $telefonoOperador = $empleado?->telefono ?: $empleado?->usuario?->telefono;
+        if (empty($telefonoOperador)) {
+            return;
+        }
+
+        $cotizacion = $servicio->cotizacion;
+        $clienteNombre = $cotizacion?->cliente?->nombre ?? 'Cliente';
+        $clienteTel = $cotizacion?->cliente?->telefono ?: $cotizacion?->cliente?->usuario?->telefono;
+        $origen = $cotizacion?->origen_direccion ?: 'Sin dirección de origen';
+        $destino = $cotizacion?->destino_direccion ?: 'Sin dirección de destino';
+        $distancia = $cotizacion?->distancia_km ? number_format((float) $cotizacion->distancia_km, 1) . ' km' : null;
+        $tiempo = $cotizacion?->tiempo_estimado_minutos ? $cotizacion->tiempo_estimado_minutos . ' min' : null;
+        $urlMapa = WhatsAppService::construirUrlRutaGoogleMaps($cotizacion);
+        $urlPanel = url('/panel/servicios/' . $servicio->id);
+
+        $lineas = [
+            "SIGESGA - *Nuevo servicio asignado: {$folio}*",
+            "Unidad: {$unidad}",
+            "Cliente: {$clienteNombre}" . ($clienteTel ? " ({$clienteTel})" : ''),
+            "Origen: {$origen}",
+            "Destino: {$destino}",
+        ];
+
+        if ($distancia || $tiempo) {
+            $lineas[] = 'Recorrido estimado: ' . implode(' · ', array_filter([$distancia, $tiempo]));
+        }
+        if ($urlMapa) {
+            $lineas[] = "Abrir ruta en Google Maps:\n{$urlMapa}";
+        }
+        $lineas[] = "Ver detalle en SIGESGA:\n{$urlPanel}";
+
+        app(WhatsAppService::class)->enviarTexto(
+            (int) $servicio->empresa_id,
+            $telefonoOperador,
+            implode("\n", $lineas),
+            true
+        );
     }
 
     protected function notificarFase($s, $clienteId, string $msgCliente, string $msgAdmin): void

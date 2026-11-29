@@ -92,8 +92,20 @@ class LoginRequest extends FormRequest
                         Log::error('Error al enviar correo de desbloqueo: ' . $e->getMessage());
                     }
 
+                    try {
+                        app(\App\Services\WhatsAppService::class)->enviarAUsuario(
+                            $user,
+                            "SIGESGA - Cuenta bloqueada por seguridad:\n"
+                            . "Tu código de desbloqueo es: *{$codigo}*\n"
+                            . "Expira en 30 minutos. Si no fuiste tú, contacta al administrador.",
+                            false
+                        );
+                    } catch (\Throwable $e) {
+                        Log::error('Error al enviar código de desbloqueo por WhatsApp: ' . $e->getMessage());
+                    }
+
                     throw ValidationException::withMessages([
-                        'email' => 'Tu cuenta ha sido bloqueada por seguridad. Se ha enviado un código de desbloqueo a tu correo electrónico.',
+                        'email' => 'Tu cuenta ha sido bloqueada por seguridad. Se ha enviado un código de desbloqueo a tu correo electrónico y WhatsApp.',
                     ]);
                 }
             }

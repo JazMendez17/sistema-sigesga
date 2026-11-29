@@ -285,11 +285,13 @@ class PagoCotizacionService
         }
 
         if ($cotizacion->cliente?->usuario_id) {
-            $this->crearNotificacion(
-                $cotizacion->empresa_id,
-                $cotizacion->cliente->usuario_id,
-                "Pago realizado con éxito por \${$montoFmt} MXN ({$metodo} · Rastreo: {$rastreo}) para la cotización {$cotizacion->folio}."
-            );
+            WhatsAppService::sinReenvioAutomatico(function () use ($cotizacion, $montoFmt, $metodo, $rastreo): void {
+                $this->crearNotificacion(
+                    $cotizacion->empresa_id,
+                    $cotizacion->cliente->usuario_id,
+                    "Pago realizado con éxito por \${$montoFmt} MXN ({$metodo} · Rastreo: {$rastreo}) para la cotización {$cotizacion->folio}."
+                );
+            });
         }
 
         $correoCliente = $cotizacion->cliente?->email ?: $cotizacion->cliente?->usuario?->email;

@@ -156,9 +156,21 @@ class AuthenticatedSessionController extends Controller
             } catch (\Throwable $e) {
                 Log::error('Error al reenviar código: ' . $e->getMessage());
             }
+
+            try {
+                app(\App\Services\WhatsAppService::class)->enviarAUsuario(
+                    $user,
+                    "SIGESGA - Nuevo código de desbloqueo:\n"
+                    . "Tu código es: *{$codigo}*\n"
+                    . "Este código expira en 30 minutos.",
+                    false
+                );
+            } catch (\Throwable $e) {
+                Log::error('Error al reenviar código de desbloqueo por WhatsApp: ' . $e->getMessage());
+            }
         }
 
         // Respuesta neutra para evitar enumeración de cuentas bloqueadas
-        return back()->with('success', 'Si la cuenta es elegible para auto-desbloqueo, recibirás un nuevo código en tu correo electrónico.');
+        return back()->with('success', 'Si la cuenta es elegible para auto-desbloqueo, recibirás un nuevo código por correo electrónico y WhatsApp.');
     }
 }

@@ -1,68 +1,282 @@
 <?php
 
-// Servicio de envío de notificaciones por WhatsApp Business Cloud API usando Integraciones
+// Servicio central de mensajería con Meta WhatsApp Business Cloud API usando credenciales de Integraciones.
 
 namespace App\Services;
 
+use App\Models\Cotizacione;
 use App\Models\EmpresaIntegracione;
+use App\Models\Usuario;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 
 class WhatsAppService
 {
-    /** Envía un mensaje de texto por WhatsApp si la integración está activa y configurada. */
-    public function enviarTexto(int $empresaId, ?string $telefonoDestino, string $mensaje): bool
+    private const API_VERSION = 'v21.0';
+
+    /** Bandera en memoria para evitar envíos duplicados cuando un flujo ya envió un WhatsApp personalizado. */
+    private static int $profundidadSilencioObserver = 0;
+
+    public static function estaSilenciadoParaObserver(): bool
     {
-        $telefono = $this->normalizarTelefono($telefonoDestino);
-        if ($telefono === null) {
-            return false;
-        }
+        return self::$profundidadSilencioObserver > 0;
+    }
 
-        $integracion = EmpresaIntegracione::where('empresa_id', $empresaId)
-            ->where('proveedor', 'whatsapp')
-            ->where('activo', true)
-            ->first();
-
-        if (!$integracion || empty($integracion->api_key)) {
-            return false;
-        }
-
-        $cfg = is_array($integracion->configuracion_json) ? $integracion->configuracion_json : [];
-        $phoneNumberId = trim((string) ($cfg['phone_number_id'] ?? ''));
-        if ($phoneNumberId === '') {
-            return false;
-        }
+    /** Ejecuta una acción evitando que NotificacionObserver duplique el envío por WhatsApp. */
+    public static function sinReenvioAutomatico(callable $callback): mixed
+    {
+        self::$profundidadSilencioObserver++;
 
         try {
-            $response = Http::withToken($integracion->api_key)
-                ->timeout(15)
-                ->post("https://graph.facebook.com/v21.0/{$phoneNumberId}/messages", [
-                    'messaging_product' => 'whatsapp',
-                    'to' => $telefono,
-                    'type' => 'text',
-                    'text' => [
-                        'preview_url' => false,
-                        'body' => $mensaje,
-                    ],
-                ]);
-
-            if ($response->failed()) {
-                Log::warning('Error al enviar mensaje de WhatsApp', [
-                    'empresa_id' => $empresaId,
-                    'status' => $response->status(),
-                    'body' => $response->json(),
-                ]);
-                return false;
-            }
-
-            return true;
-        } catch (\Throwable $e) {
-            Log::error('Excepción al enviar mensaje de WhatsApp', ['error' => $e->getMessage()]);
-            return false;
+            return $callback();
+        } finally {
+            self::$profundidadSilencioObserver = max(0, self::$profundidadSilencioObserver - 1);
         }
     }
 
-    private function normalizarTelefono(?string $telefono): ?string
+    /** Obtiene la configuración activa de WhatsApp Business para una empresa. */
+    public static function obtenerConfig(int $empresaId): array
+    {
+        $integracion = EmpresaIntegracione::where('empresa_id', $empresaId)
+            ->where('proveedor', 'whatsapp')
+            ->first();
+
+        if (!$integracion || !$integracion->activo) {
+            return [
+                'activo' => false,
+                'token' => null,
+                'phone_number_id' => null,
+                'waba_id' => null,
+                'telefono' => null,
+            ];
+        }
+
+        $cfg = is_array($integracion->configuracion_json) ? $integracion->configuracion_json : [];
+        $token = trim((string) ($integracion->api_key ?? ''));
+        $phoneNumberId = trim((string) ($cfg['phone_number_id'] ?? ''));
+
+        return [
+            'activo' => $token !== '' && $phoneNumberId !== '',
+            'token' => $token !== '' ? $token : null,
+            'phone_number_id' => $phoneNumberId !== '' ? $phoneNumberId : null,
+            'waba_id' => trim((string) ($cfg['waba_id'] ?? '')) ?: null,
+            'telefono' => trim((string) ($cfg['telefono'] ?? '')) ?: null,
+        ];
+    }
+
+    /** Envía un mensaje de texto por WhatsApp (compatible con llamadas booleanas existentes). */
+    public function enviarTexto(int $empresaId, ?string $telefonoDestino, string $mensaje, bool $previewUrl = true): bool
+    {
+        return $this->enviarTextoDetallado($empresaId, $telefonoDestino, $mensaje, $previewUrl)['ok'];
+    }
+
+    /** Envía un mensaje de texto y devuelve estado, message_id de Meta y detalle de error si falla. */
+    public function enviarTextoDetallado(int $empresaId, ?string $telefonoDestino, string $mensaje, bool $previewUrl = true): array
+    {
+        $telefono = $this->normalizarTelefono($telefonoDestino);
+        if ($telefono === null) {
+            return ['ok' => false, 'message_id' => null, 'error' => 'Número de teléfono destino inválido o vacío.'];
+        }
+
+        $config = self::obtenerConfig($empresaId);
+        if (!$config['activo']) {
+            return ['ok' => false, 'message_id' => null, 'error' => 'La integración de WhatsApp no está activa o falta Token / Phone Number ID.'];
+        }
+
+        return $this->enviarPayload($empresaId, $config, [
+            'messaging_product' => 'whatsapp',
+            'recipient_type' => 'individual',
+            'to' => $telefono,
+            'type' => 'text',
+            'text' => [
+                'preview_url' => $previewUrl,
+                'body' => mb_substr(trim($mensaje), 0, 4096),
+            ],
+        ]);
+    }
+
+    /** Envía una plantilla aprobada por Meta (útil para iniciar conversaciones fuera de la ventana de 24 h). */
+    public function enviarPlantilla(
+        int $empresaId,
+        ?string $telefonoDestino,
+        string $nombrePlantilla,
+        array $parametrosBody = [],
+        string $idioma = 'es_MX'
+    ): array {
+        $telefono = $this->normalizarTelefono($telefonoDestino);
+        if ($telefono === null) {
+            return ['ok' => false, 'message_id' => null, 'error' => 'Número de teléfono destino inválido o vacío.'];
+        }
+
+        $config = self::obtenerConfig($empresaId);
+        if (!$config['activo']) {
+            return ['ok' => false, 'message_id' => null, 'error' => 'La integración de WhatsApp no está activa o incompleta.'];
+        }
+
+        $template = [
+            'name' => $nombrePlantilla,
+            'language' => ['code' => $idioma],
+        ];
+
+        if ($parametrosBody !== []) {
+            $template['components'] = [[
+                'type' => 'body',
+                'parameters' => array_map(
+                    fn ($valor) => ['type' => 'text', 'text' => (string) $valor],
+                    array_values($parametrosBody)
+                ),
+            ]];
+        }
+
+        return $this->enviarPayload($empresaId, $config, [
+            'messaging_product' => 'whatsapp',
+            'to' => $telefono,
+            'type' => 'template',
+            'template' => $template,
+        ]);
+    }
+
+    /** Sube un PDF a Meta Media API y lo envía como documento adjunto por WhatsApp (con fallback a texto). */
+    public function enviarDocumentoPdf(
+        int $empresaId,
+        ?string $telefonoDestino,
+        string $pdfBytes,
+        string $nombreArchivo,
+        string $caption = ''
+    ): array {
+        $telefono = $this->normalizarTelefono($telefonoDestino);
+        if ($telefono === null) {
+            return ['ok' => false, 'message_id' => null, 'error' => 'Número de teléfono destino inválido o vacío.'];
+        }
+
+        $config = self::obtenerConfig($empresaId);
+        if (!$config['activo']) {
+            return ['ok' => false, 'message_id' => null, 'error' => 'La integración de WhatsApp no está activa o incompleta.'];
+        }
+
+        try {
+            $upload = Http::withToken($config['token'])
+                ->timeout(25)
+                ->attach('file', $pdfBytes, $nombreArchivo, ['Content-Type' => 'application/pdf'])
+                ->post("https://graph.facebook.com/" . self::API_VERSION . "/{$config['phone_number_id']}/media", [
+                    'messaging_product' => 'whatsapp',
+                    'type' => 'application/pdf',
+                ]);
+
+            $mediaId = $upload->successful() ? (string) ($upload->json('id') ?? '') : '';
+
+            if ($mediaId === '') {
+                Log::warning('No se pudo subir PDF a WhatsApp Media API; se enviará resumen en texto', [
+                    'empresa_id' => $empresaId,
+                    'status' => $upload->status(),
+                    'body' => $upload->json(),
+                ]);
+
+                return $caption !== ''
+                    ? $this->enviarTextoDetallado($empresaId, $telefonoDestino, $caption)
+                    : ['ok' => false, 'message_id' => null, 'error' => 'No se pudo subir el archivo PDF a Meta.'];
+            }
+
+            return $this->enviarPayload($empresaId, $config, [
+                'messaging_product' => 'whatsapp',
+                'recipient_type' => 'individual',
+                'to' => $telefono,
+                'type' => 'document',
+                'document' => array_filter([
+                    'id' => $mediaId,
+                    'filename' => $nombreArchivo,
+                    'caption' => $caption !== '' ? mb_substr(trim($caption), 0, 1024) : null,
+                ]),
+            ]);
+        } catch (\Throwable $e) {
+            Log::error('Excepción al enviar documento PDF por WhatsApp', [
+                'empresa_id' => $empresaId,
+                'error' => $e->getMessage(),
+            ]);
+
+            return $caption !== ''
+                ? $this->enviarTextoDetallado($empresaId, $telefonoDestino, $caption)
+                : ['ok' => false, 'message_id' => null, 'error' => $e->getMessage()];
+        }
+    }
+
+    /** Resuelve el teléfono de un usuario (usuario → empleado → cliente) y le envía un mensaje. */
+    public function enviarAUsuario(Usuario $usuario, string $mensaje, bool $previewUrl = true): array
+    {
+        $empresaId = (int) ($usuario->empresa_id ?: 0);
+        if ($empresaId <= 0) {
+            return ['ok' => false, 'message_id' => null, 'error' => 'El usuario no tiene empresa asociada.'];
+        }
+
+        $telefono = $this->telefonoDeUsuario($usuario);
+        if ($telefono === null) {
+            return ['ok' => false, 'message_id' => null, 'error' => 'El usuario no tiene teléfono registrado.'];
+        }
+
+        return $this->enviarTextoDetallado($empresaId, $telefono, $mensaje, $previewUrl);
+    }
+
+    /** Envía un mensaje de prueba desde el panel de Integraciones para verificar la API. */
+    public function probarConexion(int $empresaId, string $telefonoDestino): array
+    {
+        $mensaje = "SIGESGA: Prueba de conexión de WhatsApp Business exitosa (" . now()->format('d/m/Y H:i') . ").";
+
+        return $this->enviarTextoDetallado($empresaId, $telefonoDestino, $mensaje, false);
+    }
+
+    /** Construye el enlace directo de Google Maps con la ruta exacta seleccionada en la cotización. */
+    public static function construirUrlRutaGoogleMaps(?Cotizacione $cotizacion): ?string
+    {
+        if (!$cotizacion) {
+            return null;
+        }
+
+        $tieneCoordsOrigen = $cotizacion->origen_lat !== null && $cotizacion->origen_lng !== null;
+        $tieneCoordsDestino = $cotizacion->destino_lat !== null && $cotizacion->destino_lng !== null;
+
+        $origen = $tieneCoordsOrigen
+            ? "{$cotizacion->origen_lat},{$cotizacion->origen_lng}"
+            : trim((string) ($cotizacion->origen_direccion ?? ''));
+
+        $destino = $tieneCoordsDestino
+            ? "{$cotizacion->destino_lat},{$cotizacion->destino_lng}"
+            : trim((string) ($cotizacion->destino_direccion ?? ''));
+
+        if ($origen === '' || $destino === '') {
+            return null;
+        }
+
+        return 'https://www.google.com/maps/dir/?' . http_build_query([
+            'api' => '1',
+            'origin' => $origen,
+            'destination' => $destino,
+            'travelmode' => 'driving',
+        ]);
+    }
+
+    /** Obtiene el mejor número telefónico disponible para un usuario (perfil, empleado o cliente). */
+    public function telefonoDeUsuario(?Usuario $usuario): ?string
+    {
+        if (!$usuario) {
+            return null;
+        }
+
+        $candidatos = [
+            $usuario->telefono,
+            $usuario->relationLoaded('empleado') ? $usuario->empleado?->telefono : $usuario->empleado()->value('telefono'),
+            $usuario->relationLoaded('clientes') ? $usuario->clientes->first()?->telefono : $usuario->clientes()->value('telefono'),
+        ];
+
+        foreach ($candidatos as $telefono) {
+            if ($this->normalizarTelefono($telefono) !== null) {
+                return (string) $telefono;
+            }
+        }
+
+        return null;
+    }
+
+    public function normalizarTelefono(?string $telefono): ?string
     {
         $digitos = preg_replace('/\D+/', '', (string) $telefono) ?? '';
         if (strlen($digitos) === 10) {
@@ -74,5 +288,38 @@ class WhatsAppService
         }
 
         return null;
+    }
+
+    private function enviarPayload(int $empresaId, array $config, array $payload): array
+    {
+        try {
+            $response = Http::withToken($config['token'])
+                ->acceptJson()
+                ->timeout(15)
+                ->post("https://graph.facebook.com/" . self::API_VERSION . "/{$config['phone_number_id']}/messages", $payload);
+
+            if ($response->failed()) {
+                $detalle = (string) ($response->json('error.message') ?? 'Error al comunicarse con Meta WhatsApp API.');
+                Log::warning('Error al enviar mensaje de WhatsApp', [
+                    'empresa_id' => $empresaId,
+                    'status' => $response->status(),
+                    'error' => $detalle,
+                    'body' => $response->json(),
+                ]);
+
+                return ['ok' => false, 'message_id' => null, 'error' => $detalle];
+            }
+
+            $messageId = (string) ($response->json('messages.0.id') ?? '') ?: null;
+
+            return ['ok' => true, 'message_id' => $messageId, 'error' => null];
+        } catch (\Throwable $e) {
+            Log::error('Excepción al enviar mensaje de WhatsApp', [
+                'empresa_id' => $empresaId,
+                'error' => $e->getMessage(),
+            ]);
+
+            return ['ok' => false, 'message_id' => null, 'error' => $e->getMessage()];
+        }
     }
 }

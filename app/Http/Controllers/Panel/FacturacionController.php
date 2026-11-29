@@ -10,6 +10,7 @@ use App\Models\Cliente;
 use App\Models\Factura;
 use App\Models\Servicio;
 use App\Services\FacturaCalculator;
+use App\Services\WhatsAppService;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -136,15 +137,21 @@ class FacturacionController extends Controller
         });
 
         $enviada = $this->enviarFacturaPorEmail($factura);
+        $enviadaWhatsApp = $this->enviarFacturaPorWhatsApp($factura);
 
-        return back()->with('success', $enviada
-            ? 'Factura generada y enviada por correo.'
-            : 'Factura generada. No se pudo enviar el correo; descarga el PDF desde el detalle.');
+        $mensaje = match (true) {
+            $enviada && $enviadaWhatsApp => 'Factura generada y enviada por correo y WhatsApp.',
+            $enviada => 'Factura generada y enviada por correo.',
+            $enviadaWhatsApp => 'Factura generada y enviada por WhatsApp (no se pudo enviar por correo).',
+            default => 'Factura generada. No se pudo enviar el correo; descarga el PDF desde el detalle.',
+        };
+
+        return back()->with('success', $mensaje);
     }
 
     public function enviarEmail($id)
     {
-        $factura = Factura::with('cliente.aseguradora', 'servicio.cotizacion.tipoServicio')
+        $factura = Factura::with('cliente.aseguradora', 'cliente.usuario', 'servicio.cotizacion.tipoServicio')
             ->where('empresa_id', auth()->user()->empresa_id)
             ->findOrFail($id);
 
@@ -152,11 +159,57 @@ class FacturacionController extends Controller
             return back()->with('error', 'Esta factura no tiene un correo de envío registrado.');
         }
 
-        if (!$this->enviarFacturaPorEmail($factura)) {
-            return back()->with('error', 'No se pudo enviar el correo. Revisa la configuración de correo y vuelve a intentarlo.');
+        $correoOk = $this->enviarFacturaPorEmail($factura);
+        $whatsAppOk = $this->enviarFacturaPorWhatsApp($factura);
+
+        if (!$correoOk && !$whatsAppOk) {
+            return back()->with('error', 'No se pudo enviar la factura. Revisa la configuración de correo y WhatsApp e inténtalo de nuevo.');
         }
 
-        return back()->with('success', 'Factura enviada por correo a ' . $factura->correo_envio_factura);
+        return back()->with('success', $whatsAppOk
+            ? 'Factura enviada por correo y WhatsApp a ' . $factura->correo_envio_factura
+            : 'Factura enviada por correo a ' . $factura->correo_envio_factura);
+    }
+
+    protected function enviarFacturaPorWhatsApp(Factura $factura): bool
+    {
+        $factura->loadMissing(['cliente.usuario', 'cliente.aseguradora', 'servicio.cotizacion.tipoServicio']);
+        $telefono = $factura->cliente?->telefono ?: $factura->cliente?->usuario?->telefono;
+        if (empty($telefono)) {
+            return false;
+        }
+
+        $whatsApp = app(WhatsAppService::class);
+        if (!WhatsAppService::obtenerConfig((int) $factura->empresa_id)['activo']) {
+            return false;
+        }
+
+        try {
+            $pdfBytes = Pdf::loadView('emails.factura_pdf', (new FacturaMail($factura))->pdfData())->output();
+            $totalFmt = number_format((float) ($factura->total ?? 0), 2);
+            $servicioFolio = $factura->servicio_id ? 'SVC-' . str_pad((string) $factura->servicio_id, 5, '0', STR_PAD_LEFT) : '—';
+            $caption = "SIGESGA - Factura {$factura->folio_factura}\n"
+                . "Servicio: {$servicioFolio}\n"
+                . "Total: \${$totalFmt} MXN\n"
+                . "Adjuntamos tu factura en PDF.";
+
+            $resultado = $whatsApp->enviarDocumentoPdf(
+                (int) $factura->empresa_id,
+                $telefono,
+                $pdfBytes,
+                $factura->folio_factura . '.pdf',
+                $caption
+            );
+
+            return (bool) ($resultado['ok'] ?? false);
+        } catch (\Throwable $e) {
+            Log::error('Error al enviar factura por WhatsApp', [
+                'factura_id' => $factura->id,
+                'error' => $e->getMessage(),
+            ]);
+
+            return false;
+        }
     }
 
     protected function enviarFacturaPorEmail(Factura $factura): bool

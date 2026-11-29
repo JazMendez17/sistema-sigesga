@@ -8,6 +8,7 @@ use App\Http\Controllers\Controller;
 use App\Models\EmpresaIntegracione;
 use App\Models\PagoCotizacionIntento;
 use App\Services\MercadoPagoService;
+use App\Services\WhatsAppService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Validation\ValidationException;
@@ -88,6 +89,7 @@ class IntegracionesController extends Controller
                         // WhatsApp
                         'telefono' => $cfg['telefono'] ?? '',
                         'phone_number_id' => $cfg['phone_number_id'] ?? '',
+                        'waba_id' => $cfg['waba_id'] ?? '',
                     ],
                 ];
             });
@@ -116,6 +118,7 @@ class IntegracionesController extends Controller
             // WhatsApp
             'telefono' => 'nullable|string|max:30',
             'phone_number_id' => 'nullable|string|max:120',
+            'waba_id' => 'nullable|string|max:120',
         ], [
             'correo.email' => 'Ingresa un correo electrónico válido.',
             'puerto.between' => 'El puerto debe estar entre 1 y 65535.',
@@ -138,7 +141,7 @@ class IntegracionesController extends Controller
         $camposOpcionales = match ($integracion->proveedor) {
             'mercadopago' => ['modo'],
             'gmail' => ['correo', 'nombre_remitente'],
-            'whatsapp' => ['telefono', 'phone_number_id'],
+            'whatsapp' => ['telefono', 'phone_number_id', 'waba_id'],
             default => [],
         };
 
@@ -176,6 +179,24 @@ class IntegracionesController extends Controller
         $integracion->update($update);
 
         return back()->with('success', 'Integración actualizada correctamente.');
+    }
+
+    /** Envía un mensaje de prueba real por WhatsApp Cloud API para verificar las credenciales guardadas. */
+    public function probarWhatsApp(Request $request, WhatsAppService $whatsApp)
+    {
+        $data = $request->validate([
+            'telefono_prueba' => 'required|string|min:10|max:20',
+        ], [
+            'telefono_prueba.required' => 'Ingresa un número de teléfono destino (10 dígitos o con lada, ej. 525512345678).',
+        ]);
+
+        $resultado = $whatsApp->probarConexion((int) auth()->user()->empresa_id, $data['telefono_prueba']);
+
+        if (!$resultado['ok']) {
+            return back()->with('error', 'No se pudo enviar el WhatsApp de prueba: ' . ($resultado['error'] ?? 'Error desconocido.'));
+        }
+
+        return back()->with('success', 'Mensaje de prueba enviado correctamente por WhatsApp (ID: ' . ($resultado['message_id'] ?? 'OK') . ').');
     }
 
     private function estaConfigurada(EmpresaIntegracione $integracion, array $cfg): bool

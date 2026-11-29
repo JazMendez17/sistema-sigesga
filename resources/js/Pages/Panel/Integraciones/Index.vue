@@ -21,6 +21,11 @@ const form = useForm({
   // WhatsApp
   telefono: '',
   phone_number_id: '',
+  waba_id: '',
+})
+
+const pruebaWhatsAppForm = useForm({
+  telefono_prueba: '',
 })
 
 const iconos = {
@@ -68,6 +73,15 @@ function abrirConfig(item) {
   form.nombre_remitente = c.nombre_remitente || ''
   form.telefono = c.telefono || ''
   form.phone_number_id = c.phone_number_id || ''
+  form.waba_id = c.waba_id || ''
+  pruebaWhatsAppForm.clearErrors()
+  pruebaWhatsAppForm.telefono_prueba = c.telefono || ''
+}
+
+function probarWhatsApp() {
+  pruebaWhatsAppForm.post(route('panel.integraciones.whatsapp.probar'), {
+    preserveScroll: true,
+  })
 }
 
 function guardarConfig() {
@@ -91,6 +105,7 @@ function guardarConfig() {
       ...payload,
       telefono: form.telefono,
       phone_number_id: form.phone_number_id,
+      waba_id: form.waba_id,
     }
   }
 
@@ -262,11 +277,21 @@ function guardarConfig() {
             </div>
 
             <div>
-              <label class="block text-xs font-semibold text-gray-600 uppercase mb-1">ID del número de teléfono (Meta)</label>
+              <label class="block text-xs font-semibold text-gray-600 uppercase mb-1">ID del número de teléfono (Phone Number ID)</label>
               <input
                 v-model="form.phone_number_id"
                 type="text"
-                placeholder="Identificador de WhatsApp Cloud API"
+                placeholder="Ej. 1412221008643552"
+                class="w-full bg-[#E8EDF2] text-gray-800 rounded-2xl px-4 py-2.5 text-sm shadow-[inset_4px_4px_8px_#d0d5da,inset_-4px_-4px_8px_#ffffff] focus:outline-none focus:ring-2 focus:ring-indigo-300"
+              />
+            </div>
+
+            <div>
+              <label class="block text-xs font-semibold text-gray-600 uppercase mb-1">Identificador de la cuenta de WhatsApp Business (WABA ID)</label>
+              <input
+                v-model="form.waba_id"
+                type="text"
+                placeholder="Ej. 1607800507139057 (opcional)"
                 class="w-full bg-[#E8EDF2] text-gray-800 rounded-2xl px-4 py-2.5 text-sm shadow-[inset_4px_4px_8px_#d0d5da,inset_-4px_-4px_8px_#ffffff] focus:outline-none focus:ring-2 focus:ring-indigo-300"
               />
             </div>
@@ -276,10 +301,26 @@ function guardarConfig() {
               <input
                 v-model="form.api_key"
                 type="password"
-                :placeholder="editando.configurado ? 'Dejar vacío para conservar el token actual' : 'Pega aquí tu token de Meta'"
+                :placeholder="editando.configurado ? 'Dejar vacío para conservar el token actual' : 'Pega aquí tu token permanente de Meta'"
                 class="w-full bg-[#E8EDF2] text-gray-800 rounded-2xl px-4 py-2.5 text-sm shadow-[inset_4px_4px_8px_#d0d5da,inset_-4px_-4px_8px_#ffffff] focus:outline-none focus:ring-2 focus:ring-indigo-300"
               />
               <p class="text-[11px] text-gray-500 mt-1">Se guarda cifrado y nunca se vuelve a mostrar.</p>
+            </div>
+
+            <div v-if="editando.configurado && editando.activo" class="rounded-2xl border border-emerald-200 bg-white/70 p-3.5 space-y-2">
+              <p class="text-xs font-semibold text-gray-800">Probar envío de WhatsApp</p>
+              <div class="flex gap-2">
+                <input
+                  v-model="pruebaWhatsAppForm.telefono_prueba"
+                  type="text"
+                  placeholder="Número destino (ej. 525512345678)"
+                  class="flex-1 bg-[#E8EDF2] text-gray-800 rounded-xl px-3 py-2 text-xs shadow-[inset_3px_3px_6px_#d0d5da,inset_-3px_-3px_6px_#ffffff] focus:outline-none"
+                />
+                <NeumorphicButton type="button" variant="secondary" :loading="pruebaWhatsAppForm.processing" @click="probarWhatsApp">
+                  Probar
+                </NeumorphicButton>
+              </div>
+              <p v-if="pruebaWhatsAppForm.errors.telefono_prueba" class="text-xs text-red-500">{{ pruebaWhatsAppForm.errors.telefono_prueba }}</p>
             </div>
           </template>
 
