@@ -388,6 +388,20 @@ const badgeVariant = (status) => ({
 
       <template v-if="role === 'cliente'">
         <div class="space-y-6">
+          <div class="flex flex-wrap items-center justify-between gap-3 rounded-[26px] border border-white/40 bg-[var(--color-surface)] p-5 shadow-[8px_8px_16px_var(--neumorphic-dark),-8px_-8px_16px_var(--neumorphic-light)]">
+            <div>
+              <h2 class="text-lg font-bold text-[var(--color-text)]">¿Necesitas una grúa o asistencia?</h2>
+              <p class="text-xs text-[var(--color-text-muted)]">Calcula tu ruta en el mapa y envía tu cotización a revisión en segundos.</p>
+            </div>
+            <button
+              type="button"
+              @click="router.visit(route('panel.cotizaciones.create.cliente'))"
+              class="rounded-2xl bg-[var(--color-primary,#4F46E5)] px-5 py-2.5 text-sm font-semibold text-white shadow-md transition-all hover:opacity-90"
+            >
+              + Solicitar Cotización
+            </button>
+          </div>
+
           <!-- Mi Solicitud Activa - Tarjeta destacada -->
           <div class="grid grid-cols-1 gap-6 xl:grid-cols-[1fr_1.4fr]">
             <div class="rounded-[30px] border border-white/40 bg-[var(--color-surface)] p-5 shadow-[10px_10px_20px_var(--neumorphic-dark),-10px_-10px_20px_var(--neumorphic-light)] sm:p-6">

@@ -70,18 +70,21 @@ Route::middleware(['auth'])->prefix('panel')->name('panel.')->group(function () 
         ->whereNumber('id')
         ->name('pagos.comprobante');
 
-    // === Módulos accesibles para superadmin, admin y cotizador ===
-    Route::middleware('role:admin,cotizador')->group(function () {
+    // === Endpoints de cotización compartidos (staff y clientes) ===
+    Route::middleware('role:admin,cotizador,cliente')->group(function () {
         Route::get('/api/codigo-postal/{cp}', [CodigoPostalController::class, 'buscar'])
             ->middleware('throttle:30,1')
             ->name('api.codigo-postal.buscar');
         Route::get('/api/cotizacion/tarifa', [CotizacionesController::class, 'obtenerTarifa'])
             ->name('api.cotizacion.tarifa');
-
-        Route::get('/cotizaciones', [CotizacionesController::class, 'index'])->name('cotizaciones.index');
         Route::post('/cotizaciones/rutas', [CotizacionesController::class, 'rutas'])
             ->middleware('throttle:20,1')
             ->name('cotizaciones.rutas');
+    });
+
+    // === Módulos accesibles para superadmin, admin y cotizador ===
+    Route::middleware('role:admin,cotizador')->group(function () {
+        Route::get('/cotizaciones', [CotizacionesController::class, 'index'])->name('cotizaciones.index');
         Route::get('/cotizaciones/create', [CotizacionesController::class, 'create'])->name('cotizaciones.create');
         Route::post('/cotizaciones', [CotizacionesController::class, 'store'])->name('cotizaciones.store');
         Route::get('/cotizaciones/{id}', [CotizacionesController::class, 'show'])->whereNumber('id')->name('cotizaciones.show');
@@ -310,6 +313,10 @@ Route::middleware(['auth'])->prefix('panel')->name('panel.')->group(function () 
         Route::get('/mis-evaluaciones', [ServiciosController::class, 'misEvaluaciones'])->name('cliente.evaluaciones');
 
         Route::get('/cliente/servicios/{id}', [ServiciosController::class, 'show'])->whereNumber('id')->name('servicios.show.cliente');
+        Route::get('/cliente/cotizaciones/create', [CotizacionesController::class, 'create'])->name('cotizaciones.create.cliente');
+        Route::post('/cliente/cotizaciones', [CotizacionesController::class, 'store'])
+            ->middleware('throttle:15,1')
+            ->name('cotizaciones.store.cliente');
         Route::get('/cliente/cotizaciones/{id}', [CotizacionesController::class, 'show'])->whereNumber('id')->name('cotizaciones.show.cliente');
         Route::post('/cliente/cotizaciones/{id}/aprobar', [CotizacionesController::class, 'aprobarCliente'])->whereNumber('id')->name('cotizaciones.aprobar.cliente');
         Route::post('/cliente/cotizaciones/{id}/pagar', [CotizacionesController::class, 'pagar'])

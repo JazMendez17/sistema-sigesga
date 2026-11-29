@@ -103,10 +103,29 @@ class CotizacionesController extends Controller
 
     public function create()
     {
-        $empresaId = Auth::user()->empresa_id;
+        $user = Auth::user();
+        $empresaId = $user->empresa_id;
+        $esCliente = $user->rol === 'cliente';
+        $clienteActual = $esCliente ? $this->obtenerOCrearClienteParaUsuario($user) : null;
 
         return Inertia::render('Panel/Cotizaciones/Create', [
-            'clientes' => Cliente::where('empresa_id', $empresaId)->get(['id', 'nombre', 'apellido_paterno', 'apellido_materno', 'aseguradora_id']),
+            'esCliente' => $esCliente,
+            'clienteActual' => $clienteActual ? [
+                'id' => $clienteActual->id,
+                'nombre' => $clienteActual->nombre,
+                'apellido_paterno' => $clienteActual->apellido_paterno,
+                'apellido_materno' => $clienteActual->apellido_materno,
+                'aseguradora_id' => $clienteActual->aseguradora_id,
+            ] : null,
+            'clientes' => $esCliente
+                ? collect([$clienteActual])->filter()->map(fn ($c) => [
+                    'id' => $c->id,
+                    'nombre' => $c->nombre,
+                    'apellido_paterno' => $c->apellido_paterno,
+                    'apellido_materno' => $c->apellido_materno,
+                    'aseguradora_id' => $c->aseguradora_id,
+                ])->values()
+                : Cliente::where('empresa_id', $empresaId)->get(['id', 'nombre', 'apellido_paterno', 'apellido_materno', 'aseguradora_id']),
             'tiposServicio' => CatalogoServicio::where('empresa_id', $empresaId)->where('activo', true)->get(['id', 'nombre']),
             'googleMapsKey' => config('services.google.frontend_key'),
         ]);
@@ -138,18 +157,24 @@ class CotizacionesController extends Controller
     public function store(StoreCotizacionRequest $request)
     {
         $user = Auth::user();
+        $esCliente = $user->rol === 'cliente';
 
         $data = $this->recalcularMontos($request->validated());
         $data['empresa_id'] = $user->empresa_id;
         $data['usuario_creador_id'] = $user->id;
         $data['estatus'] = 'pendiente';
 
+        if ($esCliente) {
+            $clienteActual = $this->obtenerOCrearClienteParaUsuario($user);
+            $data['cliente_id'] = $clienteActual->id;
+        }
+
         $clienteSeleccionado = Cliente::where('empresa_id', $user->empresa_id)->find($data['cliente_id']);
         $requierePagoTarjeta = empty($data['convenio_aplicado_id']) && empty($clienteSeleccionado?->aseguradora_id);
         $data['requiere_pago_tarjeta'] = $requierePagoTarjeta;
         $data['estatus_pago'] = $requierePagoTarjeta ? 'pendiente' : 'no_requerido';
 
-        $cotizacion = DB::transaction(function () use ($data) {
+        $cotizacion = DB::transaction(function () use ($data, $esCliente) {
             if (empty($data['folio'])) {
                 $folios = Cotizacione::query()
                     ->where('folio', 'like', 'COT-%')
@@ -170,12 +195,23 @@ class CotizacionesController extends Controller
             $usuarioCliente = $cliente?->usuario;
 
             if ($usuarioCliente) {
-                $this->crearNotificacion($cotizacion->empresa_id, $usuarioCliente->id,
-                    "Nueva cotización {$cotizacion->folio} disponible para revisión y aprobación en tu portal.");
+                WhatsAppService::sinReenvioAutomatico(function () use ($cotizacion, $usuarioCliente, $esCliente): void {
+                    $this->crearNotificacion(
+                        $cotizacion->empresa_id,
+                        $usuarioCliente->id,
+                        $esCliente
+                            ? "Tu solicitud de cotización {$cotizacion->folio} fue enviada a revisión."
+                            : "Nueva cotización {$cotizacion->folio} disponible para revisión y aprobación en tu portal."
+                    );
+                });
             }
 
-            $this->notificarRolesCotizacion($cotizacion,
-                "Nueva cotización {$cotizacion->folio} creada para {$cliente?->nombre}. Pendiente de aprobación del cliente.");
+            $this->notificarRolesCotizacion(
+                $cotizacion,
+                $esCliente
+                    ? "El cliente {$cliente?->nombre} envió la cotización {$cotizacion->folio} a revisión."
+                    : "Nueva cotización {$cotizacion->folio} creada para {$cliente?->nombre}. Pendiente de aprobación del cliente."
+            );
 
             return $cotizacion;
         });
@@ -199,17 +235,63 @@ class CotizacionesController extends Controller
         $telefonoCliente = $cliente?->telefono ?: $cliente?->usuario?->telefono;
         if ($telefonoCliente) {
             $totalFmt = number_format((float) $cotizacion->costo_total, 2);
+            $textoWhatsApp = $esCliente
+                ? "SIGESGA: Recibimos tu solicitud de cotización {$cotizacion->folio} por \${$totalFmt} MXN. Fue enviada a revisión y te notificaremos cualquier actualización."
+                : "SIGESGA: Tu cotización {$cotizacion->folio} por \${$totalFmt} MXN está lista para revisión y aprobación en tu portal.";
+
             app(WhatsAppService::class)->enviarTexto(
                 (int) $cotizacion->empresa_id,
                 $telefonoCliente,
-                "SIGESGA: Tu cotización {$cotizacion->folio} por \${$totalFmt} MXN está lista para revisión y aprobación en tu portal."
+                $textoWhatsApp,
+                true,
+                $cliente?->nombre ?: 'Cliente'
             );
+        }
+
+        if ($esCliente) {
+            return redirect()->route('panel.cotizaciones.show.cliente', $cotizacion->id)
+                ->with('success', $enviado
+                    ? "Cotización {$cotizacion->folio} enviada a revisión. Te enviamos la confirmación por correo y WhatsApp."
+                    : "Cotización {$cotizacion->folio} enviada a revisión (no se pudo enviar el correo).");
         }
 
         return redirect()->route('panel.cotizaciones.index')
             ->with('success', $enviado
                 ? 'Cotización creada correctamente.'
                 : 'Cotización creada, pero no se pudo enviar el correo al cliente.');
+    }
+
+    /** Obtiene o crea la ficha de Cliente vinculada al usuario autenticado con rol cliente. */
+    private function obtenerOCrearClienteParaUsuario(Usuario $user): Cliente
+    {
+        $cliente = Cliente::where('empresa_id', $user->empresa_id)
+            ->where('usuario_id', $user->id)
+            ->first();
+
+        if ($cliente) {
+            return $cliente;
+        }
+
+        if (!empty($user->email)) {
+            $porEmail = Cliente::where('empresa_id', $user->empresa_id)
+                ->where('email', $user->email)
+                ->whereNull('usuario_id')
+                ->first();
+            if ($porEmail) {
+                $porEmail->update(['usuario_id' => $user->id]);
+                return $porEmail;
+            }
+        }
+
+        return Cliente::create([
+            'empresa_id' => $user->empresa_id,
+            'usuario_id' => $user->id,
+            'nombre' => $user->name ?: 'Cliente',
+            'email' => $user->email,
+            'telefono' => $user->telefono,
+            'tipo_cliente' => 'persona_fisica',
+            'nacionalidad' => 'Mexicana',
+        ]);
     }
 
     public function show($id)
@@ -814,8 +896,11 @@ class CotizacionesController extends Controller
 
     public function obtenerTarifa(Request $request)
     {
-        $empresaId = auth()->user()->empresa_id;
-        $cliente = Cliente::with('aseguradora')->where('empresa_id', $empresaId)->find($request->cliente_id);
+        $user = auth()->user();
+        $empresaId = $user->empresa_id;
+        $cliente = $user->rol === 'cliente'
+            ? $this->obtenerOCrearClienteParaUsuario($user)->load('aseguradora')
+            : Cliente::with('aseguradora')->where('empresa_id', $empresaId)->find($request->cliente_id);
         $tipoServicioId = $request->tipo_servicio_id;
 
         if (!$cliente || !$tipoServicioId || !CatalogoServicio::where('empresa_id', $empresaId)->whereKey($tipoServicioId)->exists()) {

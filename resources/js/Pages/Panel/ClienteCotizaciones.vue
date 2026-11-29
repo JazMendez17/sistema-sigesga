@@ -13,7 +13,7 @@ defineProps({ cotizaciones: Array })
         <h1 class="text-2xl font-bold text-gray-800">Mis Cotizaciones</h1>
         <button
           type="button"
-          @click="router.visit(route('solicitar'))"
+          @click="router.visit(route('panel.cotizaciones.create.cliente'))"
           class="rounded-2xl bg-[var(--color-primary,#4F46E5)] px-5 py-2.5 text-sm font-semibold text-white shadow-md transition-all hover:opacity-90"
         >
           + Solicitar Cotización

@@ -24,6 +24,15 @@ class StoreCotizacionRequest extends FormRequest
                 $value = trim($value) === '' ? null : trim($value);
             }
         });
+        if ($this->user()?->rol === 'cliente') {
+            $clienteId = \App\Models\Cliente::where('empresa_id', $this->user()->empresa_id)
+                ->where('usuario_id', $this->user()->id)
+                ->value('id');
+            if ($clienteId) {
+                $data['cliente_id'] = $clienteId;
+            }
+        }
+
         $this->merge($data);
         if ($this->isJson()) {
             $this->json()->replace($data);

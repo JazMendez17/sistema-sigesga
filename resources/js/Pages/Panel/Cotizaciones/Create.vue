@@ -12,6 +12,8 @@ import { showValidationErrors } from '@/Stores/notification'
 const page = usePage()
 const cotizacion = computed(() => page.props.cotizacion ?? null)
 const isEdit = computed(() => Boolean(cotizacion.value))
+const esCliente = computed(() => Boolean(page.props.esCliente))
+const clienteActual = computed(() => page.props.clienteActual ?? null)
 const clientes = computed(() => page.props.clientes ?? [])
 const tiposServicio = computed(() => page.props.tiposServicio ?? [])
 const submitted = ref(false)
@@ -49,6 +51,10 @@ function direccionEsValida(direccion) {
 // distancia (alimenta el cálculo por km) y coordenadas (se guardan en la cotización).
 function aplicarRuta(r) {
   form.distancia_km = r.distancia_km
+  form.origen_lat = r.origen_lat ?? null
+  form.origen_lng = r.origen_lng ?? null
+  form.destino_lat = r.destino_lat ?? null
+  form.destino_lng = r.destino_lng ?? null
   casetasPeaje.value = r.costo_peaje || 0
   monedaCasetas.value = r.moneda_peaje || 'MXN'
   calcularTotal()
@@ -125,10 +131,14 @@ function handleCodigoPostalBlur(cp, tipo) {
 const cotInicial = page.props.cotizacion ?? null
 
 const form = useForm({
-  cliente_id: cotInicial?.cliente_id ?? '',
+  cliente_id: cotInicial?.cliente_id ?? page.props.clienteActual?.id ?? '',
   tipo_servicio_id: cotInicial?.tipo_servicio_id ?? '',
   origen: { calle: cotInicial?.origen_direccion ?? '', numero_exterior:'', numero_interior:'', colonia:'', codigo_postal:'', municipio_alcaldia:'', estado:'', pais:'México', referencias:'' },
   destino: { calle: cotInicial?.destino_direccion ?? '', numero_exterior:'', numero_interior:'', colonia:'', codigo_postal:'', municipio_alcaldia:'', estado:'', pais:'México', referencias:'' },
+  origen_lat: cotInicial?.origen_lat ?? null,
+  origen_lng: cotInicial?.origen_lng ?? null,
+  destino_lat: cotInicial?.destino_lat ?? null,
+  destino_lng: cotInicial?.destino_lng ?? null,
   distancia_km: cotInicial?.distancia_km ?? '',
   costo_total: cotInicial?.costo_total ?? '',
   costo_banderazo: cotInicial?.costo_banderazo ?? '',
@@ -214,6 +224,7 @@ function vistaPrevia() {
   submitted.value = true
   if (!val.validate()) { const e = Object.values(val.clientErrors.value).filter(Boolean); if (e.length) showValidationErrors(e); return }
   if (!form.origen.calle) { showValidationErrors(['La dirección de origen es obligatoria.']); return }
+  if (esCliente.value && !(parseFloat(form.distancia_km) > 0)) { showValidationErrors(['Calcula y selecciona una ruta en el mapa antes de continuar.']); return }
   mostrandoPreview.value = true
 }
 
@@ -256,6 +267,8 @@ function doSubmit() {
 
   if (isEdit.value) {
     transformado.put(route('panel.cotizaciones.update', cotizacion.value.id), opciones)
+  } else if (esCliente.value) {
+    transformado.post(route('panel.cotizaciones.store.cliente'), opciones)
   } else {
     transformado.post(route('panel.cotizaciones.store'), opciones)
   }
@@ -280,15 +293,21 @@ function aseguradoraNombre() {
   <AppLayout>
     <div class="space-y-6">
       <div>
-        <h1 class="text-2xl font-bold text-gray-800">{{ isEdit ? 'Editar Cotización' : 'Nueva Cotización' }}</h1>
-        <p class="text-sm text-gray-500 mt-1">{{ isEdit ? 'Actualiza los datos de la cotización' : 'Llena los datos para generar una nueva cotización' }}</p>
+        <h1 class="text-2xl font-bold text-gray-800">{{ isEdit ? 'Editar Cotización' : esCliente ? 'Solicitar Cotización' : 'Nueva Cotización' }}</h1>
+        <p class="text-sm text-gray-500 mt-1">{{ isEdit ? 'Actualiza los datos de la cotización' : esCliente ? 'Selecciona origen, destino y ruta en el mapa para enviar tu cotización a revisión' : 'Llena los datos para generar una nueva cotización' }}</p>
       </div>
       <div class="neumorphic-card p-6 max-w-3xl">
         <form @submit.prevent="doSubmit" class="space-y-5">
           <div class="grid grid-cols-1 md:grid-cols-2 gap-5">
             <div>
               <label class="block text-sm font-medium text-gray-600 mb-1">Cliente</label>
-              <select v-model="form.cliente_id" @change="val.handleInput('cliente_id')" class="w-full bg-[#E8EDF2] text-gray-700 rounded-2xl p-3 shadow-[inset_6px_6px_12px_#d0d5da,inset_-6px_-6px_12px_#ffffff] focus:outline-none focus:ring-2 focus:ring-indigo-300">
+              <input
+                v-if="esCliente"
+                :value="clienteNombre()"
+                readonly
+                class="w-full bg-[#E8EDF2] text-gray-700 rounded-2xl p-3 shadow-[inset_6px_6px_12px_#d0d5da,inset_-6px_-6px_12px_#ffffff] focus:outline-none"
+              />
+              <select v-else v-model="form.cliente_id" @change="val.handleInput('cliente_id')" class="w-full bg-[#E8EDF2] text-gray-700 rounded-2xl p-3 shadow-[inset_6px_6px_12px_#d0d5da,inset_-6px_-6px_12px_#ffffff] focus:outline-none focus:ring-2 focus:ring-indigo-300">
                 <option value="">Seleccionar cliente...</option>
                 <option v-for="c in clientes" :key="c.id" :value="c.id">{{ c.nombre }} {{ c.apellido_paterno??'' }} {{ c.apellido_materno??'' }}</option>
               </select>
@@ -424,7 +443,7 @@ function aseguradoraNombre() {
           </div>
           <div v-if="cargandoTarifa" class="text-sm text-gray-400">Cargando tarifa...</div>
 
-          <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+          <div v-if="!esCliente" class="grid grid-cols-1 md:grid-cols-3 gap-4">
             <NeumorphicInput v-model="form.costo_banderazo" label="Banderazo ($)" type="number" step="0.01" placeholder="Auto" />
             <NeumorphicInput v-model="form.km_incluidos" label="KM Incluidos" type="number" placeholder="Auto" />
             <NeumorphicInput v-model="form.costo_km_extra" label="Costo KM Extra ($)" type="number" step="0.01" placeholder="Auto" />
@@ -435,6 +454,16 @@ function aseguradoraNombre() {
               <input type="checkbox" v-model="form.cubre_casetas" class="w-5 h-5 rounded-md bg-[#E8EDF2] shadow-[inset_3px_3px_6px_#d0d5da,inset_-3px_-3px_6px_#ffffff] focus:outline-none focus:ring-2 focus:ring-indigo-300 appearance-none checked:bg-[#4F46E5]" />
               <span class="text-sm font-medium text-gray-600">Cubre Casetas</span>
             </label>
+          </div>
+          <div v-else-if="form.distancia_km" class="rounded-2xl bg-white/80 border border-indigo-100 p-4 flex flex-wrap items-center justify-between gap-3 text-sm">
+            <div>
+              <p class="text-xs uppercase text-gray-500">Distancia seleccionada</p>
+              <p class="font-semibold text-gray-800">{{ form.distancia_km }} km</p>
+            </div>
+            <div class="text-right">
+              <p class="text-xs uppercase text-gray-500">Total estimado</p>
+              <p class="text-lg font-bold text-[var(--color-primary,#4F46E5)]">${{ calculosDetalle().total.toFixed(2) }} MXN</p>
+            </div>
           </div>
 
           <div class="grid grid-cols-1 md:grid-cols-2 gap-5">
@@ -472,10 +501,10 @@ function aseguradoraNombre() {
               <NeumorphicButton @click="vistaPrevia" type="button">Vista Previa</NeumorphicButton>
             </template>
             <template v-else>
-              <NeumorphicButton type="submit" :loading="form.processing">Confirmar y Guardar</NeumorphicButton>
+              <NeumorphicButton type="submit" :loading="form.processing">{{ esCliente ? 'Enviar a Revisión' : 'Confirmar y Guardar' }}</NeumorphicButton>
               <NeumorphicButton variant="secondary" @click="mostrandoPreview = false" type="button">Editar</NeumorphicButton>
             </template>
-            <NeumorphicButton type="button" variant="secondary" @click="router.visit(route('panel.cotizaciones.index'))">Cancelar</NeumorphicButton>
+            <NeumorphicButton type="button" variant="secondary" @click="router.visit(esCliente ? route('panel.cliente.cotizaciones') : route('panel.cotizaciones.index'))">Cancelar</NeumorphicButton>
           </div>
         </form>
       </div>
