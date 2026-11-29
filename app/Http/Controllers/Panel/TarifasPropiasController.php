@@ -10,6 +10,7 @@ use App\Mail\CotizacionMail;
 use App\Models\CatalogoServicio;
 use App\Models\Cotizacione;
 use App\Models\Notificacione;
+use App\Models\PagoCotizacionIntento;
 use App\Models\TarifasEmpresa;
 use App\Services\WhatsAppService;
 use App\Support\Auditoria;
@@ -150,6 +151,15 @@ class TarifasPropiasController extends Controller
                 'monto_iva' => $montoIva,
                 'costo_total' => $costoTotal,
             ]);
+
+            // Invalida preferencias previas sin pago para que Mercado Pago genere el nuevo monto
+            PagoCotizacionIntento::where('cotizacion_id', $cotizacion->id)
+                ->where('estado', 'pendiente')
+                ->where(fn ($q) => $q->whereNull('mercadopago_payment_id')->orWhere('mercadopago_payment_id', ''))
+                ->update([
+                    'estado' => 'error',
+                    'mensaje_error' => 'El monto de la cotización se actualizó por ajuste de tarifa.',
+                ]);
 
             $actualizadas++;
             $totalFmt = number_format($costoTotal, 2);

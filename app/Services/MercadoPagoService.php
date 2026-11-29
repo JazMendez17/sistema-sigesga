@@ -218,19 +218,30 @@ class MercadoPagoService
                 $snapshotActivo = is_array($intentoActivo->request_payload)
                     ? $intentoActivo->request_payload
                     : [];
-                $activoVigente = $intentoActivo->estado === 'creando'
-                    || ($intentoActivo->estado === 'pendiente'
-                        && (!isset($snapshotActivo['expira_en'])
-                            || Carbon::parse($snapshotActivo['expira_en'])->greaterThan(now()->addMinute())));
+                $montoDistinto = isset($snapshotActivo['monto'])
+                    && round((float) $snapshotActivo['monto'], 2) !== $monto;
 
-                if ($activoVigente) {
-                    if ($intentoActivo->checkout_url) {
-                        return [$intentoActivo, $cotizacionBloqueada, true];
-                    }
-
-                    throw ValidationException::withMessages([
-                        'pago' => 'Hay otro intento de pago en curso. Espera un momento e intenta de nuevo.',
+                // Si el monto de la cotización cambió y el intento previo no tiene pago registrado, caducarlo para generar uno nuevo.
+                if ($montoDistinto && $intentoActivo->estado === 'pendiente' && empty($intentoActivo->mercadopago_payment_id)) {
+                    $intentoActivo->update([
+                        'estado' => 'error',
+                        'mensaje_error' => 'El monto de la cotización se actualizó antes de completar el pago.',
                     ]);
+                } else {
+                    $activoVigente = $intentoActivo->estado === 'creando'
+                        || ($intentoActivo->estado === 'pendiente'
+                            && (!isset($snapshotActivo['expira_en'])
+                                || Carbon::parse($snapshotActivo['expira_en'])->greaterThan(now()->addMinute())));
+
+                    if ($activoVigente) {
+                        if ($intentoActivo->checkout_url) {
+                            return [$intentoActivo, $cotizacionBloqueada, true];
+                        }
+
+                        throw ValidationException::withMessages([
+                            'pago' => 'Hay otro intento de pago en curso. Espera un momento e intenta de nuevo.',
+                        ]);
+                    }
                 }
             }
 
