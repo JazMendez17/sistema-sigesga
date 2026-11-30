@@ -87,7 +87,7 @@ class ConvenioConceptoAdicionalController extends Controller
             $concepto->delete();
         });
 
-        return redirect()->route('panel.conceptos-adicionales.index')->with('success', 'Conceptos adicionales eliminados físicamente.');
+        return redirect()->route('panel.conceptos-adicionales.index')->with('success', 'Eliminado con éxito.');
     }
 
     protected function validateRequest(Request $request, $id = null): array

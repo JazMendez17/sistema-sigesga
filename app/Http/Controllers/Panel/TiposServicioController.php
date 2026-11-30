@@ -98,6 +98,6 @@ class TiposServicioController extends Controller
         });
 
         return redirect()->route('panel.tipos-servicio.index')
-            ->with('success', 'Tipo de servicio eliminado físicamente de forma correcta.');
+            ->with('success', 'Eliminado con éxito.');
     }
 }

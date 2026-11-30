@@ -383,6 +383,6 @@ class UsuariosController extends Controller
         });
 
         return redirect()->route('panel.usuarios.index')
-            ->with('success', 'Usuario eliminado físicamente de forma correcta.');
+            ->with('success', 'Eliminado con éxito.');
     }
 }

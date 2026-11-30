@@ -849,7 +849,7 @@ class CotizacionesController extends Controller
         });
 
         return redirect()->route('panel.cotizaciones.index')
-            ->with('success', 'Cotización eliminada físicamente de forma correcta.');
+            ->with('success', 'Eliminado con éxito.');
     }
 
     public function misCotizaciones()

@@ -304,6 +304,6 @@ class ClientesController extends Controller
         });
 
         return redirect()->route('panel.clientes.index')
-            ->with('success', 'Cliente eliminado físicamente de forma correcta.');
+            ->with('success', 'Eliminado con éxito.');
     }
 }

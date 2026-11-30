@@ -206,6 +206,6 @@ class OperadoresController extends Controller
         });
 
         return redirect()->route('panel.operadores.index')
-            ->with('success', 'Operador eliminado físicamente de forma correcta.');
+            ->with('success', 'Eliminado con éxito.');
     }
 }

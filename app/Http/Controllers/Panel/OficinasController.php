@@ -133,6 +133,6 @@ class OficinasController extends Controller
         });
 
         return redirect()->route('panel.oficinas.index')
-            ->with('success', 'Oficina eliminada físicamente de forma correcta.');
+            ->with('success', 'Eliminado con éxito.');
     }
 }

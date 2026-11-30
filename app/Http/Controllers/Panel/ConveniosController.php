@@ -163,6 +163,6 @@ class ConveniosController extends Controller
         });
 
         return redirect()->route('panel.convenios.index')
-            ->with('success', 'Convenio eliminado físicamente de forma correcta.');
+            ->with('success', 'Eliminado con éxito.');
     }
 }

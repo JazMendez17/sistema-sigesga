@@ -181,7 +181,7 @@ class PerfilController extends Controller
             $user->update(['foto' => null]);
         }
 
-        return back()->with('success', 'Foto de perfil eliminada correctamente');
+        return back()->with('success', 'Eliminado con éxito.');
     }
 
     // Actualizar dirección registrada del cliente en su perfil

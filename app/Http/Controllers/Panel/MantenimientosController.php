@@ -120,6 +120,6 @@ class MantenimientosController extends Controller
         });
 
         return redirect()->route('panel.mantenimientos.index')
-            ->with('success', 'Mantenimiento eliminado físicamente de forma correcta.');
+            ->with('success', 'Eliminado con éxito.');
     }
 }

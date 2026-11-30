@@ -138,6 +138,6 @@ class UnidadesController extends Controller
         });
 
         return redirect()->route('panel.unidades.index')
-            ->with('success', 'Unidad eliminada físicamente de forma correcta.');
+            ->with('success', 'Eliminado con éxito.');
     }
 }

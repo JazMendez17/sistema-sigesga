@@ -577,6 +577,6 @@ class ServiciosController extends Controller
         });
 
         return redirect()->route('panel.servicios.index')
-            ->with('success', 'Servicio eliminado físicamente de forma correcta.');
+            ->with('success', 'Eliminado con éxito.');
     }
 }

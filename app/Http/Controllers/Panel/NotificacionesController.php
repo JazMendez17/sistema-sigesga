@@ -96,6 +96,6 @@ class NotificacionesController extends Controller
         Auditoria::registrar($notificacion);
         $notificacion->delete();
 
-        return back()->with('success', 'Notificación eliminada permanentemente.');
+        return back()->with('success', 'Eliminado con éxito.');
     }
 }

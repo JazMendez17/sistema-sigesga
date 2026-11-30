@@ -88,6 +88,6 @@ class ConvenioManiobraEspecialController extends Controller
             $maniobra->delete();
         });
 
-        return redirect()->route('panel.servicios-especiales.index')->with('success', 'Maniobra especial eliminada físicamente.');
+        return redirect()->route('panel.servicios-especiales.index')->with('success', 'Eliminado con éxito.');
     }
 }

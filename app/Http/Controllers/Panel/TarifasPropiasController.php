@@ -214,6 +214,6 @@ class TarifasPropiasController extends Controller
         });
 
         return redirect()->route('panel.tarifas-propias.index')
-            ->with('success', 'Tarifa eliminada físicamente de forma correcta.');
+            ->with('success', 'Eliminado con éxito.');
     }
 }

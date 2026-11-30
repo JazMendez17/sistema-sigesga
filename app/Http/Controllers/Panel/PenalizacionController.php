@@ -86,7 +86,7 @@ class PenalizacionController extends Controller
             $sla->delete();
         });
 
-        return redirect()->route('panel.penalizaciones.index')->with('success', 'SLA eliminado físicamente.');
+        return redirect()->route('panel.penalizaciones.index')->with('success', 'Eliminado con éxito.');
     }
 
     protected function validateSla(Request $request, $id = null): array

@@ -268,7 +268,7 @@ class EmpleadosController extends Controller
         }
 
         return redirect()->route('panel.empleados.index')
-            ->with('success', 'Empleado eliminado físicamente de forma correcta.');
+            ->with('success', 'Eliminado con éxito.');
     }
 
     /**

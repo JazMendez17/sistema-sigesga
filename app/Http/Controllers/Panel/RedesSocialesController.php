@@ -75,7 +75,7 @@ class RedesSocialesController extends Controller
         $this->borrarImagenLocal($accesoRapido->imagen);
         $accesoRapido->delete();
 
-        return back()->with('success', 'Red social eliminada correctamente.');
+        return back()->with('success', 'Eliminado con éxito.');
     }
 
     private function validated(Request $request): array

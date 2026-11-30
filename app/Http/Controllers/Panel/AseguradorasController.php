@@ -158,7 +158,7 @@ class AseguradorasController extends Controller
             $contacto->delete();
         });
 
-        return back()->with('success', 'Contacto eliminado físicamente.');
+        return back()->with('success', 'Eliminado con éxito.');
     }
 
     public function destroy($id)
@@ -174,6 +174,6 @@ class AseguradorasController extends Controller
         });
 
         return redirect()->route('panel.aseguradoras.index')
-            ->with('success', 'Aseguradora eliminada físicamente de forma correcta.');
+            ->with('success', 'Eliminado con éxito.');
     }
 }

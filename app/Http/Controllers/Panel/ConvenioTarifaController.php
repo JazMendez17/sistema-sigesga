@@ -104,6 +104,6 @@ class ConvenioTarifaController extends Controller
         });
 
         return redirect()->route('panel.convenio-tarifas.index')
-            ->with('success', 'Tarifa de convenio eliminada físicamente de forma correcta.');
+            ->with('success', 'Eliminado con éxito.');
     }
 }

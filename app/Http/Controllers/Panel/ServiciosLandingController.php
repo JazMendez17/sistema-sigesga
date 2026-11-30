@@ -75,7 +75,7 @@ class ServiciosLandingController extends Controller
         $this->borrarFotoSegura($servicioLanding->foto);
         $servicioLanding->delete();
 
-        return back()->with('success', 'Servicio eliminado correctamente.');
+        return back()->with('success', 'Eliminado con éxito.');
     }
 
     private function validated(Request $request, bool $imageRequired): array
