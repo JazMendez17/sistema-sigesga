@@ -202,34 +202,52 @@ class EmpleadosController extends Controller
             ->where('empresa_id', auth()->user()->empresa_id)
             ->findOrFail($id);
 
+        if ($empleado->usuario && $empleado->usuario->id === Auth::id()) {
+            return back()->with('error', 'No puedes eliminar tu propio registro de empleado.');
+        }
+
+        if ($empleado->usuario && $empleado->usuario->rol === 'superadmin') {
+            return back()->with('error', 'No se puede eliminar al empleado vinculado al Super Administrador.');
+        }
+
         if ($empleado->usuario && in_array($empleado->usuario->rol, ['superadmin', 'admin'], true) && !Auth::user()->isSuperAdmin()) {
-            abort(403, 'Solo el Super Administrador puede eliminar a un empleado vinculado a una cuenta de administrador.');
+            return back()->with('error', 'Solo el Super Administrador puede eliminar a un empleado vinculado a una cuenta de administrador.');
         }
 
         if ($empleado->operador && Servicio::where('operador_id', $empleado->operador->id)->exists()) {
             return back()->with('error', 'No se puede eliminar este empleado porque su operador tiene servicios registrados en el historial.');
         }
 
-        DB::transaction(function () use ($empleado) {
-            $operador = $empleado->operador;
-            $usuario = $empleado->usuario;
-            $direccion = $empleado->direccion;
+        try {
+            DB::transaction(function () use ($empleado) {
+                $operador = $empleado->operador;
+                $usuario = $empleado->usuario;
+                $direccion = $empleado->direccion;
 
-            if ($operador) {
-                Unidade::where('operador_asignado_id', $operador->id)->update(['operador_asignado_id' => null]);
-                Auditoria::registrar($operador);
-                $operador->delete();
-            }
+                if ($operador) {
+                    Unidade::where('operador_asignado_id', $operador->id)->update(['operador_asignado_id' => null]);
+                    Auditoria::registrar($operador);
+                    $operador->delete();
+                }
 
-            if ($usuario && $usuario->id !== Auth::id()) {
-                Auditoria::registrar($usuario);
-                $usuario->delete();
-            }
+                if ($usuario && $usuario->id !== Auth::id()) {
+                    \App\Models\Notificacione::where('usuario_id', $usuario->id)->delete();
+                    Auditoria::registrar($usuario);
+                    $usuario->delete();
+                }
 
-            Auditoria::registrar($empleado);
-            $empleado->delete();
-            $direccion?->delete();
-        });
+                Auditoria::registrar($empleado);
+                $empleado->delete();
+                $direccion?->delete();
+            });
+        } catch (\Illuminate\Database\QueryException $e) {
+            \Illuminate\Support\Facades\Log::warning('No se pudo eliminar empleado por restricción de BD', [
+                'empleado_id' => $empleado->id,
+                'error' => $e->getMessage(),
+            ]);
+
+            return back()->with('error', 'No se puede eliminar este empleado porque tiene registros o historial vinculados en el sistema. Puedes desactivarlo en su lugar.');
+        }
 
         return redirect()->route('panel.empleados.index')
             ->with('success', 'Empleado eliminado físicamente de forma correcta.');
