@@ -28,14 +28,18 @@ async function actualizarNotificaciones() {
 
     for (const notification of data.notifications || []) {
       lastNotifiedId = Math.max(lastNotifiedId, Number(notification.id))
-      if (typeof window !== 'undefined' && 'Notification' in window && window.Notification.permission === 'granted') {
+      const urlDestino = route('panel.notificaciones.index')
+
+      if (typeof window !== 'undefined' && typeof window.SigesgaNative?.mostrarNotificacion === 'function') {
+        window.SigesgaNative.mostrarNotificacion('SIGESGA', notification.mensaje, urlDestino)
+      } else if (typeof window !== 'undefined' && 'Notification' in window && window.Notification.permission === 'granted') {
         const push = new window.Notification('SIGESGA', {
           body: notification.mensaje,
           tag: `sigesga-notificacion-${notification.id}`,
         })
         push.onclick = () => {
           window.focus()
-          window.location.href = route('panel.notificaciones.index')
+          window.location.href = urlDestino
         }
       }
     }
@@ -46,7 +50,8 @@ async function actualizarNotificaciones() {
 
 onMounted(() => {
   actualizarNotificaciones()
-  pollInterval = setInterval(actualizarNotificaciones, 30000)
+  const esAppApk = typeof window !== 'undefined' && (/SIGESGA-APK/i.test(navigator.userAgent || '') || typeof window.SigesgaNative !== 'undefined')
+  pollInterval = setInterval(actualizarNotificaciones, esAppApk ? 15000 : 30000)
 })
 
 onUnmounted(() => {

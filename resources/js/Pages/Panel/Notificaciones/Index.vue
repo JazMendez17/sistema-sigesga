@@ -8,9 +8,14 @@ import Swal from 'sweetalert2'
 
 const filtroActivo = ref('todos')
 const filtros = ['todos', 'pendiente', 'leido']
-const permisoPush = ref(typeof window !== 'undefined' && 'Notification' in window
-  ? window.Notification.permission
-  : 'unsupported')
+const esNativoAndroid = typeof window !== 'undefined' && typeof window.SigesgaNative !== 'undefined'
+const permisoPush = ref(
+  esNativoAndroid
+    ? (window.SigesgaNative.tienePermisoNotificaciones?.() ? 'granted' : 'default')
+    : (typeof window !== 'undefined' && 'Notification' in window
+      ? window.Notification.permission
+      : 'unsupported')
+)
 
 const page = usePage()
 const paginacion = computed(() => page.props.notificaciones || {})
@@ -32,7 +37,17 @@ function marcarTodas() {
 }
 
 async function activarAvisosPush() {
-  if (typeof window === 'undefined' || !('Notification' in window)) {
+  if (typeof window === 'undefined') return
+
+  if (typeof window.SigesgaNative?.solicitarPermisoNotificaciones === 'function') {
+    window.SigesgaNative.solicitarPermisoNotificaciones()
+    setTimeout(() => {
+      permisoPush.value = window.SigesgaNative.tienePermisoNotificaciones?.() ? 'granted' : 'default'
+    }, 1500)
+    return
+  }
+
+  if (!('Notification' in window)) {
     permisoPush.value = 'unsupported'
     return
   }

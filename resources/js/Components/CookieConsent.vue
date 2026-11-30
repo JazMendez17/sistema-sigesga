@@ -66,6 +66,12 @@ function guardarPreferencias() {
 }
 
 onMounted(() => {
+  // Nunca mostrar el aviso de cookies dentro de la app móvil (SIGESGA.apk)
+  if (typeof window !== 'undefined' && (/SIGESGA-APK/i.test(navigator.userAgent || '') || typeof window.SigesgaNative !== 'undefined')) {
+    visible.value = false
+    return
+  }
+
   let guardado = leerCookie(COOKIE_NAME)
   if (!guardado) {
     try {
