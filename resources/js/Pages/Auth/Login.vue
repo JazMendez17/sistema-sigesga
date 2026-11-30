@@ -130,6 +130,11 @@ const submit = () => {
             <p v-if="form.errors.email && (form.errors.email.includes('ha sido bloqueada') || form.errors.email.includes('código de desbloqueo'))" class="text-center mt-3 text-sm text-[var(--color-text-muted)]">
                 <Link :href="route('unlock')" class="text-[var(--color-primary)] hover:underline font-medium">Desbloquear cuenta</Link>
             </p>
+            <div class="text-center mt-4">
+                <Link href="/" class="inline-flex items-center gap-1.5 text-sm font-medium text-[var(--color-text-muted)] hover:text-[var(--color-primary)] transition-colors">
+                    ← Volver al inicio
+                </Link>
+            </div>
         </div>
     </div>
 </template>

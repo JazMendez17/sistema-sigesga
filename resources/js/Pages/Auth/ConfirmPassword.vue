@@ -1,5 +1,5 @@
 <script setup>
-import { Head, useForm } from '@inertiajs/vue3'
+import { Head, Link, useForm } from '@inertiajs/vue3'
 import { usePage } from '@inertiajs/vue3'
 import { computed } from 'vue'
 import { useTheme } from '@/Composables/useTheme'
@@ -49,6 +49,11 @@ const submit = () => { form.post(route('password.confirm'), { onFinish: () => fo
                         Confirmar
                     </button>
                 </form>
+            </div>
+            <div class="text-center mt-6">
+                <Link href="/panel/dashboard" class="inline-flex items-center gap-1.5 text-sm font-medium text-[var(--color-text-muted)] hover:text-[var(--color-primary)] transition-colors">
+                    ← Regresar
+                </Link>
             </div>
         </div>
     </div>

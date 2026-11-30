@@ -1,5 +1,5 @@
 <script setup>
-import { Head, useForm } from '@inertiajs/vue3'
+import { Head, Link, useForm } from '@inertiajs/vue3'
 import { usePage } from '@inertiajs/vue3'
 import { computed } from 'vue'
 import { useTheme } from '@/Composables/useTheme'
@@ -53,6 +53,14 @@ const submit = () => { form.post(route('password.email')) }
                         Enviar enlace
                     </button>
                 </form>
+            </div>
+            <div class="flex items-center justify-center gap-6 mt-6 text-sm">
+                <Link :href="route('login')" class="font-medium text-[var(--color-primary)] hover:underline">
+                    ← Volver al inicio de sesión
+                </Link>
+                <Link href="/" class="font-medium text-[var(--color-text-muted)] hover:text-[var(--color-primary)] transition-colors">
+                    Ir al inicio
+                </Link>
             </div>
         </div>
     </div>

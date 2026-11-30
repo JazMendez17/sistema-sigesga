@@ -129,6 +129,11 @@ const submit = () => {
                 ¿Ya tienes cuenta?
                 <Link :href="route('login')" class="text-[var(--color-primary)] hover:text-[var(--color-primary)] font-medium">Inicia sesión</Link>
             </p>
+            <div class="text-center mt-4">
+                <Link href="/" class="inline-flex items-center gap-1.5 text-sm font-medium text-[var(--color-text-muted)] hover:text-[var(--color-primary)] transition-colors">
+                    ← Volver al inicio
+                </Link>
+            </div>
         </div>
     </div>
 </template>

@@ -51,6 +51,11 @@ const submit = () => { form.post(route('verification.send')) }
                     Cerrar sesión
                 </Link>
             </div>
+            <div class="text-center mt-6">
+                <Link href="/" class="inline-flex items-center gap-1.5 text-sm font-medium text-[var(--color-text-muted)] hover:text-[var(--color-primary)] transition-colors">
+                    ← Volver al inicio
+                </Link>
+            </div>
         </div>
     </div>
 </template>

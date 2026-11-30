@@ -1,6 +1,6 @@
 <script setup>
 import { ref, computed } from 'vue'
-import { Head, useForm } from '@inertiajs/vue3'
+import { Head, Link, useForm } from '@inertiajs/vue3'
 import { useTheme } from '@/Composables/useTheme'
 import { usePasswordStrength } from '@/Composables/usePasswordStrength'
 import PasswordStrengthIndicator from '@/Components/PasswordStrengthIndicator.vue'
@@ -67,6 +67,11 @@ const submit = () => {
             Actualizar Contraseña
           </button>
         </form>
+      </div>
+      <div class="text-center mt-6">
+        <Link href="/panel/dashboard" class="inline-flex items-center gap-1.5 text-sm font-medium text-[var(--color-text-muted)] hover:text-[var(--color-primary)] transition-colors">
+          ← Regresar
+        </Link>
       </div>
     </div>
   </div>

@@ -228,11 +228,6 @@ class LandingController extends Controller
         ]);
     }
 
-    public function soporte()
-    {
-        return Inertia::render('Landing/Soporte');
-    }
-
     public function reverseGeocode(Request $request, \App\Services\GoogleMapsService $maps)
     {
         $validated = $request->validate([

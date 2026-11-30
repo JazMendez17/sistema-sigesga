@@ -450,7 +450,6 @@ const getIcon = (name) => icons[name] || ''
                     <div class="flex flex-wrap items-center gap-4 text-xs font-medium text-gray-500">
                         <a href="/solicitar" class="hover:text-[var(--color-primary)] transition-colors">Solicitar Servicio</a>
                         <a href="/rastrear" class="hover:text-[var(--color-primary)] transition-colors">Rastrear Folio</a>
-                        <a href="/soporte" class="hover:text-[var(--color-primary)] transition-colors">Soporte</a>
                     </div>
                 </div>
             </div>

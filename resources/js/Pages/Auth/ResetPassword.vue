@@ -1,6 +1,6 @@
 <script setup>
 import { ref, computed } from 'vue'
-import { Head, useForm, usePage } from '@inertiajs/vue3'
+import { Head, Link, useForm, usePage } from '@inertiajs/vue3'
 import { useTheme } from '@/Composables/useTheme'
 import { usePasswordStrength } from '@/Composables/usePasswordStrength'
 import PasswordStrengthIndicator from '@/Components/PasswordStrengthIndicator.vue'
@@ -109,6 +109,14 @@ const submit = () => {
                         Restablecer contraseña
                     </button>
                 </form>
+            </div>
+            <div class="flex items-center justify-center gap-6 mt-6 text-sm">
+                <Link :href="route('login')" class="font-medium text-[var(--color-primary)] hover:underline">
+                    ← Volver al inicio de sesión
+                </Link>
+                <Link href="/" class="font-medium text-[var(--color-text-muted)] hover:text-[var(--color-primary)] transition-colors">
+                    Ir al inicio
+                </Link>
             </div>
         </div>
     </div>

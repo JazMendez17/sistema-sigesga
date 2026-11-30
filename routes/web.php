@@ -52,7 +52,6 @@ Route::post('/solicitar', [LandingController::class, 'solicitarStore'])
 Route::get('/rastrear', [LandingController::class, 'rastrear'])
     ->middleware('throttle:30,1')
     ->name('rastrear');
-Route::get('/soporte', [LandingController::class, 'soporte'])->name('soporte');
 Route::get('/api/ubicacion/reverse-geocode', [LandingController::class, 'reverseGeocode'])
     ->middleware('throttle:30,1')
     ->name('api.ubicacion.reverse-geocode');
