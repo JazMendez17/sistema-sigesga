@@ -5,18 +5,25 @@ import AppLayout from '@/Pages/Panel/AppLayout.vue'
 import Badge from '@/Components/Badge.vue'
 import NeumorphicButton from '@/Components/NeumorphicButton.vue'
 import NeumorphicInput from '@/Components/NeumorphicInput.vue'
+import { showValidationErrors } from '@/Stores/notification'
 
 const props = defineProps({ servicio: Object })
 const page = usePage()
-const puedeOperar = computed(() => ['admin', 'cotizador', 'operador'].includes(page.props.auth?.user?.rol))
+const esOperador = computed(() => page.props.auth?.user?.rol === 'operador')
+const puedeOperar = computed(() => ['superadmin', 'admin', 'cotizador', 'operador'].includes(page.props.auth?.user?.rol))
 const rutaRegreso = computed(() => page.props.auth?.user?.rol === 'cliente' ? 'panel.cliente.cotizaciones' : 'panel.servicios.index')
 
+const RADIO_MAXIMO_METROS = 3
+const verificandoGps = ref(false)
+const alertaDistancia = ref('')
 const mostrarModal = ref(false)
 const mostrarModalCancelacion = ref(false)
 const form = useForm({
   estado: '',
   kms_termino_servicio: '',
   observaciones: '',
+  operador_lat: null,
+  operador_lng: null,
 })
 
 const formCancelacion = useForm({
@@ -24,9 +31,84 @@ const formCancelacion = useForm({
   tipo_incidencia: 'otro',
 })
 
-function finalizar() {
+function calcularDistanciaMetros(lat1, lng1, lat2, lng2) {
+  const R = 6371000
+  const toRad = (g) => (g * Math.PI) / 180
+  const dLat = toRad(lat2 - lat1)
+  const dLng = toRad(lng2 - lng1)
+  const a =
+    Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+    Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLng / 2) * Math.sin(dLng / 2)
+  return 2 * R * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a))
+}
+
+function obtenerPosicionOperador() {
+  return new Promise((resolve, reject) => {
+    if (!navigator.geolocation) {
+      reject(new Error('Tu dispositivo no soporta geolocalización GPS.'))
+      return
+    }
+    navigator.geolocation.getCurrentPosition(
+      (pos) => resolve({ lat: pos.coords.latitude, lng: pos.coords.longitude }),
+      (err) => {
+        if (err?.code === 1) {
+          reject(new Error('Permiso de GPS denegado. Activa tu ubicación para confirmar tu llegada.'))
+        } else {
+          reject(new Error('No se pudo obtener tu ubicación GPS. Intenta nuevamente en un área abierta.'))
+        }
+      },
+      { enableHighAccuracy: true, timeout: 12000, maximumAge: 0 }
+    )
+  })
+}
+
+async function validarCercaniaOperador(estadoObjetivo) {
+  alertaDistancia.value = ''
+  const requiereGps = esOperador.value && ['en_sitio_origen', 'en_destino', 'finalizado'].includes(estadoObjetivo)
+  if (!requiereGps) {
+    return { ok: true, coords: null }
+  }
+
+  verificandoGps.value = true
+  try {
+    const coords = await obtenerPosicionOperador()
+    const esOrigen = estadoObjetivo === 'en_sitio_origen'
+    const targetLat = esOrigen ? props.servicio?.origen_lat : props.servicio?.destino_lat
+    const targetLng = esOrigen ? props.servicio?.origen_lng : props.servicio?.destino_lng
+
+    if (targetLat !== null && targetLat !== undefined && targetLng !== null && targetLng !== undefined) {
+      const dist = calcularDistanciaMetros(coords.lat, coords.lng, Number(targetLat), Number(targetLng))
+      if (dist > RADIO_MAXIMO_METROS) {
+        const distTexto = dist >= 1000 ? `${(dist / 1000).toFixed(2)} km` : `${dist.toFixed(1)} m`
+        const msg = esOrigen
+          ? `Acércate al destino de origen, estás demasiado lejos (${distTexto}). Debes estar a máximo ${RADIO_MAXIMO_METROS} metros del punto indicado por el cliente.`
+          : `Acércate al destino, estás demasiado lejos (${distTexto}). Debes estar a máximo ${RADIO_MAXIMO_METROS} metros del punto indicado por el cliente.`
+        alertaDistancia.value = msg
+        showValidationErrors([msg])
+        return { ok: false, coords }
+      }
+    }
+
+    return { ok: true, coords }
+  } catch (err) {
+    const msg = err?.message || 'No se pudo verificar tu ubicación GPS.'
+    alertaDistancia.value = msg
+    showValidationErrors([msg])
+    return { ok: false, coords: null }
+  } finally {
+    verificandoGps.value = false
+  }
+}
+
+async function finalizar() {
+  const { ok, coords } = await validarCercaniaOperador('finalizado')
+  if (!ok) return
   form.estado = 'finalizado'
-  form.post(route('panel.servicios.avanzar', { id: props.servicio.id }), { onSuccess: () => mostrarModal.value = false })
+  form.operador_lat = coords?.lat ?? null
+  form.operador_lng = coords?.lng ?? null
+  form.post(route('panel.servicios.avanzar', { id: props.servicio.id }), {
+    onSuccess: () => { mostrarModal.value = false },
+  })
 }
 
 function enviarCancelacion() {
@@ -35,9 +117,24 @@ function enviarCancelacion() {
 
 const esActivo = computed(() => ['asignado','inicio_servicio','en_sitio_origen','salida_destino','en_destino'].includes(props.servicio?.estatus))
 
-function avanzar(estado) {
-  if (estado === 'finalizado') { mostrarModal.value = true; return }
-  router.post(route('panel.servicios.avanzar', { id: props.servicio.id }), { estado })
+async function avanzar(estado) {
+  if (estado === 'finalizado') {
+    const { ok, coords } = await validarCercaniaOperador('finalizado')
+    if (!ok) return
+    form.operador_lat = coords?.lat ?? null
+    form.operador_lng = coords?.lng ?? null
+    mostrarModal.value = true
+    return
+  }
+
+  const { ok, coords } = await validarCercaniaOperador(estado)
+  if (!ok) return
+
+  router.post(route('panel.servicios.avanzar', { id: props.servicio.id }), {
+    estado,
+    operador_lat: coords?.lat ?? null,
+    operador_lng: coords?.lng ?? null,
+  })
 }
 
 function formatKm(valor) {
@@ -107,11 +204,22 @@ const botonFlujo = {
 
           <!-- Botón de acción -->
           <div v-if="!finalizado && puedeOperar" class="border-t border-gray-200 pt-4 space-y-3">
+            <div v-if="alertaDistancia" class="rounded-2xl border border-red-200 bg-red-50 p-3.5 text-xs font-semibold text-red-700 flex items-start gap-2.5">
+              <span class="text-base leading-none">⚠️</span>
+              <span>{{ alertaDistancia }}</span>
+            </div>
+            <div v-if="esOperador && esActivo" class="flex flex-wrap items-center justify-between gap-2 rounded-2xl bg-indigo-50/80 border border-indigo-100 px-3.5 py-2.5 text-xs text-indigo-800">
+              <span>📍 Verificación GPS activa: al marcar llegada o finalización debes estar a máximo {{ RADIO_MAXIMO_METROS }} metros del punto del cliente.</span>
+              <a v-if="servicio?.maps_url" :href="servicio.maps_url" target="_blank" rel="noopener noreferrer" class="font-bold underline hover:text-indigo-950 shrink-0">
+                Abrir ruta en Maps
+              </a>
+            </div>
             <button @click="avanzar(botonFlujo[servicio?.estatus]?.next)"
               v-if="esActivo"
-              class="w-full py-4 px-6 text-white font-bold text-lg rounded-2xl transition-all duration-200 shadow-lg hover:scale-[1.02]"
+              :disabled="verificandoGps"
+              class="w-full py-4 px-6 text-white font-bold text-lg rounded-2xl transition-all duration-200 shadow-lg hover:scale-[1.02] disabled:opacity-60"
               :style="{ backgroundColor: 'var(--color-primary)' }">
-              {{ botonFlujo[servicio?.estatus]?.label || 'Actualizar' }}
+              {{ verificandoGps ? 'Verificando ubicación GPS...' : (botonFlujo[servicio?.estatus]?.label || 'Actualizar') }}
             </button>
             <button @click="mostrarModalCancelacion = true"
               v-if="esActivo"

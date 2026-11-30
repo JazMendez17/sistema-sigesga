@@ -313,74 +313,152 @@ const badgeVariant = (status) => ({
       </template>
 
       <template v-if="role === 'operador'">
-        <div class="grid grid-cols-1 gap-6 xl:grid-cols-[1.7fr_1fr]">
-          <div class="rounded-[30px] border border-white/40 bg-[var(--color-surface)] p-5 shadow-[10px_10px_20px_var(--neumorphic-dark),-10px_-10px_20px_var(--neumorphic-light)] sm:p-6">
-            <div class="mb-5 flex items-center justify-between gap-3">
-              <div>
-                <p class="text-xs font-semibold uppercase tracking-[0.2em] text-[var(--color-text-muted)]">Operación</p>
-                <h3 class="mt-1 text-xl font-semibold text-[var(--color-text)]">Mis Servicios Hoy</h3>
-              </div>
-            </div>
-            <div class="space-y-3">
-              <div
-                v-for="sv in serviciosHoy"
-                :key="sv.id"
-                class="flex items-center justify-between gap-3 rounded-[22px] bg-[var(--color-bg)] p-4 shadow-[inset_4px_4px_8px_var(--neumorphic-dark),inset_-4px_-4px_8px_var(--neumorphic-light)]"
-              >
-                <div class="flex items-center gap-4">
-                  <div class="flex h-11 w-11 items-center justify-center rounded-2xl bg-[var(--color-surface)] shadow-[4px_4px_8px_var(--neumorphic-dark),-4px_-4px_8px_var(--neumorphic-light)]">
-                    <svg class="h-5 w-5 text-[var(--color-primary)]" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17.657 16.657L13.414 20.9a1.998 1.998 0 01-2.827 0l-4.244-4.243a8 8 0 1111.314 0z" /><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 11a3 3 0 11-6 0 3 3 0 016 0z" /></svg>
-                  </div>
-                  <div>
-                    <p class="text-sm font-semibold text-[var(--color-text)]">{{ sv.cliente }}</p>
-                    <p class="text-xs text-[var(--color-text-muted)]">{{ sv.ruta }}</p>
-                  </div>
-                </div>
-                <div class="flex items-center gap-3">
-                  <span class="text-xs text-[var(--color-text-muted)]">{{ sv.horario }}</span>
-                  <Badge :variant="badgeVariant(sv.status)">{{ $etiqueta(sv.status) }}</Badge>
-                </div>
-              </div>
-            </div>
+        <div class="space-y-6">
+          <!-- KPIs del operador -->
+          <div v-if="kpis.length" class="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+            <KPICard
+              v-for="(kpi, idx) in kpis"
+              :key="idx"
+              :title="kpi.title"
+              :value="kpi.value"
+              :subtitle="kpi.subtitle"
+              :icon="kpi.icon"
+              :color="kpi.color"
+            />
           </div>
 
-          <div class="space-y-6">
-            <div class="rounded-[30px] border border-white/40 bg-[var(--color-surface)] p-5 shadow-[10px_10px_20px_var(--neumorphic-dark),-10px_-10px_20px_var(--neumorphic-light)] sm:p-6">
-              <div class="mb-4">
-                <p class="text-xs font-semibold uppercase tracking-[0.2em] text-[var(--color-text-muted)]">Siguiente</p>
-                <h3 class="mt-1 text-xl font-semibold text-[var(--color-text)]">Servicio</h3>
+          <div class="grid grid-cols-1 gap-6 xl:grid-cols-[1.65fr_1fr]">
+            <!-- Columna izquierda: Servicio activo destacado + Mis servicios -->
+            <div class="space-y-6">
+              <!-- Servicio Activo Destacado -->
+              <div class="rounded-[30px] border border-white/40 bg-[var(--color-surface)] p-5 shadow-[10px_10px_20px_var(--neumorphic-dark),-10px_-10px_20px_var(--neumorphic-light)] sm:p-6">
+                <div class="mb-4 flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <p class="text-xs font-semibold uppercase tracking-[0.2em] text-[var(--color-text-muted)]">En Operación</p>
+                    <h3 class="mt-1 text-xl font-semibold text-[var(--color-text)]">Servicio Activo</h3>
+                  </div>
+                  <Badge v-if="siguienteServicio" :variant="badgeVariant(siguienteServicio.status)">
+                    {{ $etiqueta(siguienteServicio.status) }}
+                  </Badge>
+                </div>
+
+                <div v-if="siguienteServicio" class="rounded-[24px] bg-gradient-to-br from-[var(--color-primary)] to-[var(--color-secondary)] p-6 text-white shadow-[10px_10px_20px_var(--neumorphic-dark),-10px_-10px_20px_var(--neumorphic-light)] space-y-4">
+                  <div class="flex flex-wrap items-start justify-between gap-3">
+                    <div>
+                      <span class="inline-block rounded-xl bg-white/20 px-3 py-1 text-xs font-bold tracking-wider">{{ siguienteServicio.folio }}</span>
+                      <h4 class="mt-2 text-lg font-bold">{{ siguienteServicio.tipo }} — {{ siguienteServicio.cliente }}</h4>
+                      <p class="text-xs opacity-85 mt-0.5">Asignado: {{ siguienteServicio.inicio }} · Unidad: {{ siguienteServicio.unidad }}</p>
+                    </div>
+                  </div>
+
+                  <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 rounded-2xl bg-black/15 p-3.5 text-xs">
+                    <div>
+                      <p class="uppercase opacity-75 font-semibold">Origen</p>
+                      <p class="mt-0.5 font-medium leading-snug">{{ siguienteServicio.origen }}</p>
+                    </div>
+                    <div>
+                      <p class="uppercase opacity-75 font-semibold">Destino</p>
+                      <p class="mt-0.5 font-medium leading-snug">{{ siguienteServicio.destino }}</p>
+                    </div>
+                  </div>
+
+                  <div class="flex flex-wrap gap-3 pt-1">
+                    <button
+                      type="button"
+                      @click="router.visit(route('panel.servicios.show', siguienteServicio.id))"
+                      class="inline-flex items-center gap-2 rounded-2xl bg-white px-5 py-2.5 text-xs font-bold text-gray-800 shadow-md transition hover:scale-[1.02]"
+                    >
+                      <span>Gestionar Servicio</span>
+                      <svg class="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2.2"><path stroke-linecap="round" stroke-linejoin="round" d="M13.5 4.5L21 12m0 0l-7.5 7.5M21 12H3" /></svg>
+                    </button>
+                    <a
+                      v-if="siguienteServicio.maps_url"
+                      :href="siguienteServicio.maps_url"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      class="inline-flex items-center gap-2 rounded-2xl bg-white/20 px-4 py-2.5 text-xs font-semibold text-white backdrop-blur-sm transition hover:bg-white/30"
+                    >
+                      <span>📍 Abrir Ruta en Maps</span>
+                    </a>
+                  </div>
+                </div>
+
+                <div v-else class="rounded-[24px] bg-[var(--color-bg)] p-6 text-center shadow-[inset_4px_4px_8px_var(--neumorphic-dark),inset_-4px_-4px_8px_var(--neumorphic-light)]">
+                  <p class="text-base font-semibold text-[var(--color-text)]">Sin servicios activos en este momento</p>
+                  <p class="mt-1 text-xs text-[var(--color-text-muted)]">Mantén tu disponibilidad activa para recibir nuevas asignaciones.</p>
+                </div>
               </div>
-              <div class="rounded-[24px] bg-gradient-to-br from-[var(--color-primary)] to-[var(--color-secondary)] p-5 text-white shadow-[10px_10px_20px_var(--neumorphic-dark),-10px_-10px_20px_var(--neumorphic-light)]">
-                <template v-if="siguienteServicio">
-                  <p class="text-sm font-medium opacity-80">{{ siguienteServicio.folio }}</p>
-                  <p class="mt-2 text-xl font-bold">{{ siguienteServicio.destino }}</p>
-                  <p class="mt-2 text-sm opacity-80">Cliente: {{ siguienteServicio.cliente }}</p>
-                  <p class="text-sm opacity-80">Inicio: {{ siguienteServicio.inicio }}</p>
-                </template>
-                <template v-else>
-                  <p class="text-sm font-medium opacity-80">Próximo</p>
-                  <p class="mt-2 text-xl font-bold">Sin servicios pendientes</p>
-                  <p class="mt-2 text-sm opacity-80">No tienes servicios asignados por el momento.</p>
-                </template>
+
+              <!-- Lista de Servicios Recientes -->
+              <div class="rounded-[30px] border border-white/40 bg-[var(--color-surface)] p-5 shadow-[10px_10px_20px_var(--neumorphic-dark),-10px_-10px_20px_var(--neumorphic-light)] sm:p-6">
+                <div class="mb-5 flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <p class="text-xs font-semibold uppercase tracking-[0.2em] text-[var(--color-text-muted)]">Bitácora</p>
+                    <h3 class="mt-1 text-xl font-semibold text-[var(--color-text)]">Mis Servicios Recientes</h3>
+                  </div>
+                  <button
+                    type="button"
+                    @click="router.visit(route('panel.servicios.index'))"
+                    class="inline-flex items-center gap-1.5 rounded-xl bg-[var(--color-bg)] px-3.5 py-2 text-xs font-semibold text-[var(--color-primary)] shadow-[4px_4px_8px_var(--neumorphic-dark),-4px_-4px_8px_var(--neumorphic-light)] transition hover:opacity-85"
+                  >
+                    <span>Ver todos</span>
+                    <svg class="h-3.5 w-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2.2"><path stroke-linecap="round" stroke-linejoin="round" d="M13.5 4.5L21 12m0 0l-7.5 7.5M21 12H3" /></svg>
+                  </button>
+                </div>
+
+                <div v-if="serviciosHoy.length" class="space-y-3">
+                  <button
+                    v-for="sv in serviciosHoy"
+                    :key="sv.id"
+                    type="button"
+                    @click="router.visit(route('panel.servicios.show', sv.id))"
+                    class="w-full text-left flex flex-wrap items-center justify-between gap-3 rounded-[22px] bg-[var(--color-bg)] p-4 shadow-[inset_4px_4px_8px_var(--neumorphic-dark),inset_-4px_-4px_8px_var(--neumorphic-light)] transition hover:ring-2 hover:ring-[var(--color-primary)]/40"
+                  >
+                    <div class="flex items-center gap-3.5 min-w-0">
+                      <div class="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-[var(--color-surface)] shadow-[4px_4px_8px_var(--neumorphic-dark),-4px_-4px_8px_var(--neumorphic-light)]">
+                        <svg class="h-5 w-5 text-[var(--color-primary)]" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17.657 16.657L13.414 20.9a1.998 1.998 0 01-2.827 0l-4.244-4.243a8 8 0 1111.314 0z" /><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 11a3 3 0 11-6 0 3 3 0 016 0z" /></svg>
+                      </div>
+                      <div class="min-w-0">
+                        <p class="text-sm font-semibold text-[var(--color-text)] truncate">{{ sv.folio }} · {{ sv.cliente }}</p>
+                        <p class="text-xs text-[var(--color-text-muted)] truncate">{{ sv.origen }} → {{ sv.destino }}</p>
+                      </div>
+                    </div>
+                    <div class="flex items-center gap-3 shrink-0">
+                      <span class="text-xs text-[var(--color-text-muted)]">{{ sv.horario }}</span>
+                      <Badge :variant="badgeVariant(sv.status)">{{ $etiqueta(sv.status) }}</Badge>
+                    </div>
+                  </button>
+                </div>
+                <p v-else class="text-sm text-[var(--color-text-muted)] text-center py-6">Aún no tienes servicios registrados.</p>
               </div>
             </div>
 
-            <div class="rounded-[30px] border border-white/40 bg-[var(--color-surface)] p-5 shadow-[10px_10px_20px_var(--neumorphic-dark),-10px_-10px_20px_var(--neumorphic-light)] sm:p-6">
-              <div class="mb-4">
-                <p class="text-xs font-semibold uppercase tracking-[0.2em] text-[var(--color-text-muted)]">Estado</p>
-                <h3 class="mt-1 text-xl font-semibold text-[var(--color-text)]">Disponibilidad</h3>
-              </div>
-              <button
-                @click="toggleDisponibilidad"
-                class="flex w-full items-center justify-between rounded-[22px] bg-[var(--color-bg)] p-4 shadow-[inset_4px_4px_8px_var(--neumorphic-dark),inset_-4px_-4px_8px_var(--neumorphic-light)] transition-all duration-300"
-              >
-                <div class="flex items-center gap-3">
-                  <div class="h-4 w-4 rounded-full transition-colors duration-300" :class="disponibleLocal ? 'bg-green-500 shadow-[0_0_12px_rgba(34,197,94,0.5)]' : 'bg-red-500 shadow-[0_0_12px_rgba(239,68,68,0.5)]'"></div>
-                  <span class="text-sm font-semibold text-[var(--color-text)]">{{ disponibleLocal ? 'Disponible' : 'No Disponible' }}</span>
+            <!-- Columna derecha: Disponibilidad + Eficiencia + Accesos rápidos -->
+            <div class="space-y-6">
+              <div class="rounded-[30px] border border-white/40 bg-[var(--color-surface)] p-5 shadow-[10px_10px_20px_var(--neumorphic-dark),-10px_-10px_20px_var(--neumorphic-light)] sm:p-6">
+                <div class="mb-4">
+                  <p class="text-xs font-semibold uppercase tracking-[0.2em] text-[var(--color-text-muted)]">Estado</p>
+                  <h3 class="mt-1 text-xl font-semibold text-[var(--color-text)]">Disponibilidad</h3>
                 </div>
-                <span class="text-xs text-[var(--color-text-muted)]">{{ disponibleLocal ? 'Tocando para desactivar' : 'Tocando para activar' }}</span>
-              </button>
-              <p v-if="tieneOperador === false" class="text-xs text-[var(--color-text-muted)] mt-2">No tienes un perfil de operador asignado. Contacta al administrador para activar tu disponibilidad.</p>
+                <button
+                  type="button"
+                  @click="toggleDisponibilidad"
+                  class="flex w-full items-center justify-between rounded-[22px] bg-[var(--color-bg)] p-4 shadow-[inset_4px_4px_8px_var(--neumorphic-dark),inset_-4px_-4px_8px_var(--neumorphic-light)] transition-all duration-300"
+                >
+                  <div class="flex items-center gap-3">
+                    <div class="h-4 w-4 rounded-full transition-colors duration-300" :class="disponibleLocal ? 'bg-green-500 shadow-[0_0_12px_rgba(34,197,94,0.5)]' : 'bg-red-500 shadow-[0_0_12px_rgba(239,68,68,0.5)]'"></div>
+                    <span class="text-sm font-semibold text-[var(--color-text)]">{{ disponibleLocal ? 'Disponible' : 'No Disponible' }}</span>
+                  </div>
+                  <span class="text-xs text-[var(--color-text-muted)]">{{ disponibleLocal ? 'Toca para pausar' : 'Toca para activar' }}</span>
+                </button>
+                <p v-if="tieneOperador === false" class="text-xs text-[var(--color-text-muted)] mt-2">No tienes un perfil de operador asignado. Contacta al administrador para activar tu disponibilidad.</p>
+              </div>
+
+              <div class="rounded-[30px] border border-white/40 bg-[var(--color-surface)] p-5 shadow-[10px_10px_20px_var(--neumorphic-dark),-10px_-10px_20px_var(--neumorphic-light)] sm:p-6 flex flex-col items-center text-center space-y-3">
+                <p class="text-xs font-semibold uppercase tracking-[0.2em] text-[var(--color-text-muted)]">Desempeño</p>
+                <ProgressDonut :percentage="eficiencia" label="Eficiencia" />
+                <p class="text-xs text-[var(--color-text-muted)]">Porcentaje de servicios completados exitosamente.</p>
+              </div>
             </div>
           </div>
         </div>

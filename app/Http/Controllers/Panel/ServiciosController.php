@@ -155,17 +155,38 @@ class ServiciosController extends Controller
         $servicio = $query->findOrFail($id);
         $bit = $servicio->bitacoraTiemposServicio;
 
+        $cot = $servicio->cotizacion;
+        $mapsUrl = null;
+        if ($cot) {
+            $origenParam = ($cot->origen_lat && $cot->origen_lng)
+                ? "{$cot->origen_lat},{$cot->origen_lng}"
+                : ($cot->origen_direccion ?? '');
+            $destinoParam = ($cot->destino_lat && $cot->destino_lng)
+                ? "{$cot->destino_lat},{$cot->destino_lng}"
+                : ($cot->destino_direccion ?? '');
+            if ($origenParam !== '' && $destinoParam !== '') {
+                $mapsUrl = 'https://www.google.com/maps/dir/?api=1&origin=' . urlencode($origenParam) . '&destination=' . urlencode($destinoParam) . '&travelmode=driving';
+            } elseif ($destinoParam !== '') {
+                $mapsUrl = 'https://www.google.com/maps/search/?api=1&query=' . urlencode($destinoParam);
+            }
+        }
+
         return Inertia::render('Panel/Servicios/Show', [
             'servicio' => [
                 'id' => $servicio->id,
                 'folio' => 'SVC-' . str_pad((string) $servicio->id, 5, '0', STR_PAD_LEFT),
-                'cliente' => $servicio->cotizacion?->cliente?->nombre ?? '—',
+                'cliente' => $cot?->cliente?->nombre ?? '—',
                 'fecha' => $servicio->created_at?->format('d/m/Y'),
-                'tipo' => $servicio->cotizacion?->tipoServicio?->nombre ?? '—',
+                'tipo' => $cot?->tipoServicio?->nombre ?? '—',
                 'operador' => $servicio->operador?->empleado?->nombre ?? '—',
                 'unidad' => $servicio->unidad?->placas ?? '—',
-                'origen' => $servicio->cotizacion?->origen_direccion ?? '—',
-                'destino' => $servicio->cotizacion?->destino_direccion ?? '—',
+                'origen' => $cot?->origen_direccion ?? '—',
+                'destino' => $cot?->destino_direccion ?? '—',
+                'origen_lat' => $cot?->origen_lat !== null ? (float) $cot->origen_lat : null,
+                'origen_lng' => $cot?->origen_lng !== null ? (float) $cot->origen_lng : null,
+                'destino_lat' => $cot?->destino_lat !== null ? (float) $cot->destino_lat : null,
+                'destino_lng' => $cot?->destino_lng !== null ? (float) $cot->destino_lng : null,
+                'maps_url' => $mapsUrl,
                 'estatus' => $servicio->estado ?? 'asignado',
                 'observaciones' => $servicio->observaciones ?? '—',
                 'kms_salida' => $servicio->kms_salida,
@@ -285,6 +306,47 @@ class ServiciosController extends Controller
 
         if ($indiceActual === false || $indiceNuevo !== $indiceActual + 1) {
             return back()->with('error', 'Transición no permitida: el servicio debe avanzar paso a paso desde su estado actual.');
+        }
+
+        // Validación de cercanía GPS (máximo 3 metros) para operadores al confirmar llegada/entrega
+        if ($user->rol === 'operador' && in_array($nuevoEstado, ['en_sitio_origen', 'en_destino', 'finalizado'], true)) {
+            $opLat = $request->input('operador_lat');
+            $opLng = $request->input('operador_lng');
+
+            if (!is_numeric($opLat) || !is_numeric($opLng)) {
+                return back()->with('error', 'Debes activar tu ubicación GPS para confirmar que te encuentras en el punto indicado por el cliente.');
+            }
+
+            $cotizacion = $servicio->cotizacion;
+            $esOrigen = $nuevoEstado === 'en_sitio_origen';
+            $targetLat = $esOrigen ? $cotizacion?->origen_lat : $cotizacion?->destino_lat;
+            $targetLng = $esOrigen ? $cotizacion?->origen_lng : $cotizacion?->destino_lng;
+            $direccionTexto = $esOrigen ? $cotizacion?->origen_direccion : $cotizacion?->destino_direccion;
+
+            $maps = app(\App\Services\GoogleMapsService::class);
+            if (($targetLat === null || $targetLng === null) && $cotizacion && filled($direccionTexto)) {
+                $geo = $maps->geocodeAddress($direccionTexto);
+                if ($geo) {
+                    $targetLat = $geo['lat'];
+                    $targetLng = $geo['lng'];
+                    $cotizacion->update($esOrigen
+                        ? ['origen_lat' => $targetLat, 'origen_lng' => $targetLng]
+                        : ['destino_lat' => $targetLat, 'destino_lng' => $targetLng]
+                    );
+                }
+            }
+
+            if ($targetLat !== null && $targetLng !== null) {
+                $distancia = $maps->distanciaMetros((float) $opLat, (float) $opLng, (float) $targetLat, (float) $targetLng);
+                if ($distancia > 3.0) {
+                    $distTexto = $distancia >= 1000
+                        ? number_format($distancia / 1000, 2) . ' km'
+                        : number_format($distancia, 1) . ' m';
+                    $puntoLabel = $esOrigen ? 'punto de origen' : 'destino';
+
+                    return back()->with('error', "Acércate al {$puntoLabel}, estás demasiado lejos ({$distTexto}). Debes estar a máximo 3 metros del punto indicado por el cliente.");
+                }
+            }
         }
 
         DB::transaction(function () use ($request, $servicio, $nuevoEstado) {

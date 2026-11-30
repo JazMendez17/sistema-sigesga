@@ -240,32 +240,86 @@ class DashboardController extends Controller
             $data['tieneOperador'] = (bool) $operador;
 
             if ($operador) {
-                $baseQuery = Servicio::with('cotizacion.cliente')
+                $estadosActivos = ['asignado', 'inicio_servicio', 'en_sitio_origen', 'salida_destino', 'en_destino'];
+
+                $queryOperador = Servicio::with(['cotizacion.cliente', 'cotizacion.tipoServicio', 'unidad'])
                     ->where('empresa_id', $empresaId)
-                    ->whereDate('created_at', today())
                     ->where('operador_id', $operador->id);
 
-                $data['serviciosHoy'] = (clone $baseQuery)->orderByDesc('created_at')->get()
+                $activosCount = (clone $queryOperador)->whereIn('estado', $estadosActivos)->count();
+                $hoyCount = (clone $queryOperador)->whereDate('created_at', today())->count();
+                $mesCount = (clone $queryOperador)
+                    ->where('estado', 'finalizado')
+                    ->whereBetween('updated_at', [now()->startOfMonth(), now()->endOfMonth()])
+                    ->count();
+                $totalCompletados = (clone $queryOperador)->where('estado', 'finalizado')->count();
+                $totalNoCancelados = (clone $queryOperador)
+                    ->whereNotIn('estado', ['cancelado', 'solicitud_cancelacion'])
+                    ->count();
+
+                $data['eficiencia'] = $totalNoCancelados > 0
+                    ? (int) round(($totalCompletados / $totalNoCancelados) * 100)
+                    : 100;
+
+                $data['kpis'] = [
+                    ['title' => 'Servicios Activos', 'value' => (string) $activosCount, 'subtitle' => $activosCount > 0 ? 'En atención' : 'Libre ahora', 'icon' => 'truck', 'color' => 'indigo'],
+                    ['title' => 'Servicios Hoy', 'value' => (string) $hoyCount, 'subtitle' => now()->format('d/m/Y'), 'icon' => 'calendar', 'color' => 'blue'],
+                    ['title' => 'Finalizados (Mes)', 'value' => (string) $mesCount, 'subtitle' => 'Mes en curso', 'icon' => 'check', 'color' => 'green'],
+                    ['title' => 'Total Completados', 'value' => (string) $totalCompletados, 'subtitle' => 'Eficiencia ' . $data['eficiencia'] . '%', 'icon' => 'star', 'color' => 'amber'],
+                ];
+
+                $data['serviciosHoy'] = (clone $queryOperador)
+                    ->orderByRaw("CASE WHEN estado IN ('asignado','inicio_servicio','en_sitio_origen','salida_destino','en_destino') THEN 0 ELSE 1 END")
+                    ->orderByDesc('created_at')
+                    ->take(6)
+                    ->get()
                     ->map(fn ($s) => [
                         'id' => $s->id,
+                        'folio' => 'SVC-' . str_pad((string) $s->id, 5, '0', STR_PAD_LEFT),
                         'cliente' => $s->cotizacion?->cliente?->nombre ?? '—',
+                        'tipo' => $s->cotizacion?->tipoServicio?->nombre ?? 'Asistencia vial',
+                        'origen' => $s->cotizacion?->origen_direccion ?? '—',
+                        'destino' => $s->cotizacion?->destino_direccion ?? '—',
                         'ruta' => 'SVC-' . str_pad((string) $s->id, 5, '0', STR_PAD_LEFT) . ' • ' . ($s->cotizacion?->origen_direccion ?? '—') . ' → ' . ($s->cotizacion?->destino_direccion ?? '—'),
-                        'horario' => $s->created_at?->format('H:i') . ' - ' . $s->updated_at?->format('H:i'),
+                        'horario' => $s->created_at?->format('d/m H:i') ?? '—',
                         'status' => $s->estado ?? 'asignado',
                     ]);
 
-                $siguiente = (clone $baseQuery)
-                    ->whereNotIn('estado', ['finalizado', 'cancelado', 'solicitud_cancelacion'])
+                $siguiente = (clone $queryOperador)
+                    ->whereIn('estado', $estadosActivos)
                     ->orderBy('created_at')
                     ->first();
 
+                $mapsUrl = null;
+                if ($siguiente?->cotizacion) {
+                    $cot = $siguiente->cotizacion;
+                    $origenParam = ($cot->origen_lat && $cot->origen_lng)
+                        ? "{$cot->origen_lat},{$cot->origen_lng}"
+                        : ($cot->origen_direccion ?? '');
+                    $destinoParam = ($cot->destino_lat && $cot->destino_lng)
+                        ? "{$cot->destino_lat},{$cot->destino_lng}"
+                        : ($cot->destino_direccion ?? '');
+                    if ($origenParam !== '' && $destinoParam !== '') {
+                        $mapsUrl = 'https://www.google.com/maps/dir/?api=1&origin=' . urlencode($origenParam) . '&destination=' . urlencode($destinoParam) . '&travelmode=driving';
+                    } elseif ($destinoParam !== '') {
+                        $mapsUrl = 'https://www.google.com/maps/search/?api=1&query=' . urlencode($destinoParam);
+                    }
+                }
+
                 $data['siguienteServicio'] = $siguiente ? [
-                    'cliente' => $siguiente->cotizacion?->cliente?->nombre ?? '—',
-                    'destino' => $siguiente->cotizacion?->destino_direccion ?? '—',
-                    'inicio' => $siguiente->created_at?->format('H:i'),
+                    'id' => $siguiente->id,
                     'folio' => 'SVC-' . str_pad((string) $siguiente->id, 5, '0', STR_PAD_LEFT),
+                    'cliente' => $siguiente->cotizacion?->cliente?->nombre ?? '—',
+                    'tipo' => $siguiente->cotizacion?->tipoServicio?->nombre ?? 'Asistencia vial',
+                    'origen' => $siguiente->cotizacion?->origen_direccion ?? '—',
+                    'destino' => $siguiente->cotizacion?->destino_direccion ?? '—',
+                    'unidad' => $siguiente->unidad ? trim(($siguiente->unidad->numero_economico ?? '') . ' · ' . ($siguiente->unidad->placas ?? '')) : '—',
+                    'status' => $siguiente->estado ?? 'asignado',
+                    'inicio' => $siguiente->created_at?->format('d/m/Y H:i'),
+                    'maps_url' => $mapsUrl,
                 ] : null;
             } else {
+                $data['kpis'] = [];
                 $data['serviciosHoy'] = [];
                 $data['siguienteServicio'] = null;
             }

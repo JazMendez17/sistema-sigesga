@@ -372,4 +372,89 @@ class GoogleMapsService
 
         return implode(', ', $partes);
     }
+
+    /**
+     * Convierte una dirección de texto en coordenadas lat/lng (Google -> fallback Nominatim).
+     */
+    public function geocodeAddress(string $address): ?array
+    {
+        $address = trim($address);
+        if ($address === '') {
+            return null;
+        }
+
+        $caBundle = base_path('certs/cacert.pem');
+        $verify = file_exists($caBundle) ? $caBundle : true;
+
+        if ($this->apiKey !== '') {
+            try {
+                $resp = Http::withOptions(['verify' => $verify])
+                    ->timeout(10)
+                    ->get('https://maps.googleapis.com/maps/api/geocode/json', [
+                        'address' => $address,
+                        'language' => $this->language ?: 'es',
+                        'region' => $this->country ?: 'MX',
+                        'key' => $this->apiKey,
+                    ]);
+
+                if ($resp->successful() && $resp->json('status') === 'OK') {
+                    $loc = $resp->json('results.0.geometry.location');
+                    if (is_array($loc) && isset($loc['lat'], $loc['lng'])) {
+                        return [
+                            'lat' => (float) $loc['lat'],
+                            'lng' => (float) $loc['lng'],
+                        ];
+                    }
+                }
+            } catch (\Throwable $e) {
+                Log::warning('Google Geocode falló, intentando fallback Nominatim', ['error' => $e->getMessage()]);
+            }
+        }
+
+        try {
+            $resp = Http::withOptions(['verify' => $verify])
+                ->timeout(10)
+                ->withHeaders([
+                    'User-Agent' => 'SIGESGA/1.0 (+https://www.sigesga.com)',
+                    'Accept-Language' => 'es-MX,es;q=0.9',
+                ])
+                ->get('https://nominatim.openstreetmap.org/search', [
+                    'format' => 'jsonv2',
+                    'q' => $address,
+                    'limit' => 1,
+                    'countrycodes' => strtolower($this->country ?: 'mx'),
+                ]);
+
+            if ($resp->successful() && is_array($resp->json()) && ! empty($resp->json('0'))) {
+                $first = $resp->json('0');
+                if (isset($first['lat'], $first['lon'])) {
+                    return [
+                        'lat' => (float) $first['lat'],
+                        'lng' => (float) $first['lon'],
+                    ];
+                }
+            }
+        } catch (\Throwable $e) {
+            Log::warning('Nominatim Geocode falló', ['error' => $e->getMessage()]);
+        }
+
+        return null;
+    }
+
+    /**
+     * Distancia geodésica en metros entre dos coordenadas (fórmula de Haversine).
+     */
+    public function distanciaMetros(float $lat1, float $lng1, float $lat2, float $lng2): float
+    {
+        $radioTierra = 6371000.0;
+        $dLat = deg2rad($lat2 - $lat1);
+        $dLng = deg2rad($lng2 - $lng1);
+
+        $a = sin($dLat / 2) * sin($dLat / 2)
+            + cos(deg2rad($lat1)) * cos(deg2rad($lat2))
+            * sin($dLng / 2) * sin($dLng / 2);
+        $c = 2 * atan2(sqrt($a), sqrt(1 - $a));
+
+        return $radioTierra * $c;
+    }
 }
