@@ -229,6 +229,7 @@ class EmpleadosController extends Controller
                     if (\Illuminate\Support\Facades\Schema::hasTable('control_nomina')) {
                         DB::table('control_nomina')->where('operador_id', $operador->id)->delete();
                     }
+                    $this->desvincularReferenciasDinamicas('operadores', $operador->id);
                     Auditoria::registrar($operador);
                     $operador->delete();
                 }
@@ -246,11 +247,13 @@ class EmpleadosController extends Controller
                     if (\Illuminate\Support\Facades\Schema::hasTable('sessions')) {
                         DB::table('sessions')->where('user_id', $usuario->id)->delete();
                     }
+                    $this->desvincularReferenciasDinamicas('usuarios', $usuario->id);
                     Auditoria::registrar($usuario);
                     $usuario->delete();
                 }
 
                 Usuario::where('empleado_id', $empleado->id)->update(['empleado_id' => null]);
+                $this->desvincularReferenciasDinamicas('empleados', $empleado->id);
                 Auditoria::registrar($empleado);
                 $empleado->delete();
 
@@ -274,5 +277,38 @@ class EmpleadosController extends Controller
 
         return redirect()->route('panel.empleados.index')
             ->with('success', 'Empleado eliminado físicamente de forma correcta.');
+    }
+
+    /**
+     * Desvincula cualquier llave foránea nullable que apunte a la tabla/id dado en MySQL,
+     * para garantizar borrado físico real sin errores por restricciones heredadas.
+     */
+    private function desvincularReferenciasDinamicas(string $tablaPadre, int $id): void
+    {
+        if (DB::getDriverName() !== 'mysql') {
+            return;
+        }
+
+        $refs = DB::select(
+            "SELECT k.TABLE_NAME AS tabla, k.COLUMN_NAME AS columna, c.IS_NULLABLE AS es_nullable
+             FROM information_schema.KEY_COLUMN_USAGE k
+             JOIN information_schema.COLUMNS c
+               ON c.TABLE_SCHEMA = k.TABLE_SCHEMA
+              AND c.TABLE_NAME = k.TABLE_NAME
+              AND c.COLUMN_NAME = k.COLUMN_NAME
+             WHERE k.TABLE_SCHEMA = DATABASE()
+               AND k.REFERENCED_TABLE_NAME = ?
+               AND k.REFERENCED_COLUMN_NAME = 'id'",
+            [$tablaPadre]
+        );
+
+        foreach ($refs as $ref) {
+            if ($ref->tabla === 'servicios') {
+                continue;
+            }
+            if ($ref->es_nullable === 'YES') {
+                DB::table($ref->tabla)->where($ref->columna, $id)->update([$ref->columna => null]);
+            }
+        }
     }
 }

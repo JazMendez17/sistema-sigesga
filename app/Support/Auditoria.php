@@ -8,23 +8,37 @@ namespace App\Support;
 
 use App\Models\AuditoriaEliminacione;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Schema;
 
 class Auditoria
 {
     public static function registrar(Model $modelo, ?int $usuarioId = null): void
     {
-        $atributos = $modelo->getAttributes();
+        try {
+            if (!Schema::hasTable('auditoria_eliminaciones')) {
+                return;
+            }
 
-        foreach ($modelo->getHidden() as $campoOculto) {
-            unset($atributos[$campoOculto]);
+            $atributos = $modelo->getAttributes();
+
+            foreach ($modelo->getHidden() as $campoOculto) {
+                unset($atributos[$campoOculto]);
+            }
+
+            AuditoriaEliminacione::create([
+                'modelo' => $modelo->getTable(),
+                'registro_id' => $modelo->getKey(),
+                'datos' => $atributos,
+                'usuario_id' => $usuarioId ?? auth()->id(),
+                'created_at' => now(),
+            ]);
+        } catch (\Throwable $e) {
+            Log::warning('No se pudo registrar auditoría de eliminación', [
+                'tabla' => $modelo->getTable(),
+                'id' => $modelo->getKey(),
+                'error' => $e->getMessage(),
+            ]);
         }
-
-        AuditoriaEliminacione::create([
-            'modelo' => $modelo->getTable(),
-            'registro_id' => $modelo->getKey(),
-            'datos' => $atributos,
-            'usuario_id' => $usuarioId ?? auth()->id(),
-            'created_at' => now(),
-        ]);
     }
 }
