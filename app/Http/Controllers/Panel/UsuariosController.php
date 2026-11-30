@@ -130,7 +130,7 @@ class UsuariosController extends Controller
         $data['email_verified_at'] = now();
 
         $usuario = Usuario::create($data);
-        $this->asegurarFichaCliente($usuario);
+        $this->sincronizarPerfilPorRol($usuario);
 
         return redirect()->route('panel.usuarios.index')
             ->with('success', 'Usuario creado correctamente');
@@ -241,6 +241,7 @@ class UsuariosController extends Controller
         }
 
         $usuario->update($data);
+        $this->sincronizarPerfilPorRol($usuario->fresh());
 
         return redirect()->route('panel.usuarios.index')
             ->with('success', 'Usuario actualizado correctamente');
@@ -273,9 +274,78 @@ class UsuariosController extends Controller
         }
 
         $usuario->update(['rol' => $request->rol]);
-        $this->asegurarFichaCliente($usuario);
+        $this->sincronizarPerfilPorRol($usuario->fresh());
 
         return back()->with('success', 'Rol actualizado correctamente');
+    }
+
+    /** Sincroniza fichas relacionadas (cliente, empleado/puesto y operador) cada vez que cambia el rol de un usuario. */
+    private function sincronizarPerfilPorRol(Usuario $usuario): void
+    {
+        if (!$usuario->empresa_id) {
+            return;
+        }
+
+        if ($usuario->rol === 'cliente') {
+            $this->asegurarFichaCliente($usuario);
+            return;
+        }
+
+        $puestoPorRol = [
+            'operador' => 'Operador',
+            'cotizador' => 'Cotizador',
+            'admin' => 'Administrador',
+        ];
+
+        $empleado = $usuario->empleado_id
+            ? \App\Models\Empleado::where('empresa_id', $usuario->empresa_id)->find($usuario->empleado_id)
+            : null;
+
+        if (!$empleado && !empty($usuario->email)) {
+            $empleado = \App\Models\Empleado::where('empresa_id', $usuario->empresa_id)
+                ->where('correo', $usuario->email)
+                ->first();
+            if ($empleado && !Usuario::where('empleado_id', $empleado->id)->where('id', '!=', $usuario->id)->exists()) {
+                $usuario->update(['empleado_id' => $empleado->id]);
+            }
+        }
+
+        if ($usuario->rol === 'operador') {
+            if (!$empleado) {
+                $oficinaId = \App\Models\Oficina::where('empresa_id', $usuario->empresa_id)->value('id');
+                $partes = preg_split('/\s+/', trim($usuario->name ?: 'Operador'), 3);
+                $empleado = \App\Models\Empleado::create([
+                    'empresa_id' => $usuario->empresa_id,
+                    'oficina_id' => $oficinaId,
+                    'nombre' => $partes[0] ?? 'Operador',
+                    'apellido_paterno' => $partes[1] ?? '',
+                    'apellido_materno' => $partes[2] ?? '',
+                    'correo' => $usuario->email,
+                    'telefono' => $usuario->telefono,
+                    'puesto' => 'Operador',
+                    'nacionalidad' => 'Mexicana',
+                    'sueldo_diario' => 0,
+                ]);
+                $usuario->update(['empleado_id' => $empleado->id]);
+            } else {
+                $empleado->update(['puesto' => 'Operador']);
+            }
+
+            \App\Models\Operadore::firstOrCreate(
+                [
+                    'empresa_id' => $usuario->empresa_id,
+                    'empleado_id' => $empleado->id,
+                ],
+                [
+                    'disponible' => true,
+                ]
+            );
+            return;
+        }
+
+        if ($empleado && isset($puestoPorRol[$usuario->rol])) {
+            $empleado->update(['puesto' => $puestoPorRol[$usuario->rol]]);
+        }
     }
 
     /** Crea o vincula una ficha en clientes cuando el usuario tiene rol cliente. */

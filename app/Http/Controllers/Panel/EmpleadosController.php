@@ -181,12 +181,31 @@ class EmpleadosController extends Controller
 
             $empleado->update($data);
 
+            $nuevoRol = $this->mapearRol((string) ($empleado->puesto ?? ''));
+
+            if ($nuevoRol === 'operador') {
+                \App\Models\Operadore::firstOrCreate(
+                    [
+                        'empresa_id' => $empleado->empresa_id,
+                        'empleado_id' => $empleado->id,
+                    ],
+                    [
+                        'disponible' => true,
+                    ]
+                );
+            }
+
             if ($empleado->usuario) {
                 $sync = [
                     'name' => trim($empleado->nombre . ' ' . ($empleado->apellido_paterno ?? '') . ' ' . ($empleado->apellido_materno ?? '')),
                 ];
                 if (!empty($empleado->correo) && !Usuario::where('email', $empleado->correo)->where('id', '!=', $empleado->usuario->id)->exists()) {
                     $sync['email'] = $empleado->correo;
+                }
+                if (!$empleado->usuario->isSuperAdmin() && $empleado->usuario->id !== Auth::id()) {
+                    if ($nuevoRol !== 'admin' || Auth::user()?->isSuperAdmin()) {
+                        $sync['rol'] = $nuevoRol;
+                    }
                 }
                 $empleado->usuario->update($sync);
             }

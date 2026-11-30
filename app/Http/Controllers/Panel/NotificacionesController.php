@@ -83,6 +83,7 @@ class NotificacionesController extends Controller
                 ->where('estado', '!=', 'leido')
                 ->count(),
             'notifications' => $nuevas,
+            'rol' => $user->rol,
         ]);
     }
 

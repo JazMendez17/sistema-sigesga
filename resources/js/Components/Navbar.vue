@@ -24,6 +24,13 @@ async function actualizarNotificaciones() {
     const { data } = await axios.get(route('panel.notificaciones.no-leidas'), {
       params: { after: lastNotifiedId },
     })
+
+    // Si un administrador cambió el rol de este usuario, recargar inmediatamente su panel/app al nuevo rol
+    if (data.rol && user.value?.rol && data.rol !== user.value.rol) {
+      window.location.href = route('panel.dashboard')
+      return
+    }
+
     unreadCount.value = data.count
 
     for (const notification of data.notifications || []) {
