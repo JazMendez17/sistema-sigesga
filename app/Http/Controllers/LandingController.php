@@ -232,4 +232,22 @@ class LandingController extends Controller
     {
         return Inertia::render('Landing/Soporte');
     }
+
+    public function reverseGeocode(Request $request, \App\Services\GoogleMapsService $maps)
+    {
+        $validated = $request->validate([
+            'lat' => ['required', 'numeric', 'between:-90,90'],
+            'lng' => ['required', 'numeric', 'between:-180,180'],
+        ]);
+
+        try {
+            $direccion = $maps->reverseGeocode((float) $validated['lat'], (float) $validated['lng']);
+
+            return response()->json($direccion);
+        } catch (\Throwable $e) {
+            return response()->json([
+                'message' => $e->getMessage() ?: 'No se pudo obtener la dirección para esas coordenadas.',
+            ], 422);
+        }
+    }
 }

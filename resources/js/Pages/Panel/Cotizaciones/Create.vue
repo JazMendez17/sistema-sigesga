@@ -7,6 +7,7 @@ import NeumorphicInput from '@/Components/NeumorphicInput.vue'
 import NeumorphicButton from '@/Components/NeumorphicButton.vue'
 import CotizacionRutas from '@/Components/CotizacionRutas.vue'
 import { useFormValidation } from '@/Composables/useFormValidation'
+import { detectarDireccionActual } from '@/Composables/useUbicacionGps'
 import { showValidationErrors } from '@/Stores/notification'
 
 const page = usePage()
@@ -30,6 +31,73 @@ const consultasCP = { origen: 0, destino: 0 }
 
 const casetasPeaje = ref(Number(page.props.cotizacion?.costo_aprox_casetas ?? 0) || 0)
 const monedaCasetas = ref('MXN')
+
+const gpsCotizacion = ref({
+  origen: { cargando: false, error: '', propuesta: null, confirmada: false },
+  destino: { cargando: false, error: '', propuesta: null, confirmada: false },
+})
+
+async function detectarGpsCotizacion(tipo) {
+  const estado = gpsCotizacion.value[tipo]
+  estado.error = ''
+  estado.propuesta = null
+  estado.cargando = true
+  try {
+    estado.propuesta = await detectarDireccionActual()
+  } catch (err) {
+    estado.error = err?.message || 'No se pudo detectar tu dirección actual.'
+  } finally {
+    estado.cargando = false
+  }
+}
+
+async function confirmarGpsCotizacion(tipo) {
+  const estado = gpsCotizacion.value[tipo]
+  const data = estado.propuesta
+  if (!data) return
+
+  const dir = form[tipo]
+  dir.calle = data.calle || data.direccion_completa || ''
+  dir.numero_exterior = data.numero_exterior || ''
+  dir.codigo_postal = data.codigo_postal || ''
+  dir.pais = data.pais || 'México'
+
+  if (tipo === 'origen') {
+    form.origen_lat = data.lat ?? null
+    form.origen_lng = data.lng ?? null
+  } else {
+    form.destino_lat = data.lat ?? null
+    form.destino_lng = data.lng ?? null
+  }
+
+  if (dir.codigo_postal && /^\d{5}$/.test(dir.codigo_postal)) {
+    await buscarColoniasPorCP(dir.codigo_postal, tipo)
+  }
+
+  const coloniasRef = tipo === 'origen' ? coloniasOrigen : coloniasDestino
+  if (data.colonia) {
+    const match = coloniasRef.value.find(
+      (c) => c.toLowerCase() === data.colonia.toLowerCase()
+    )
+    if (match) {
+      dir.colonia = match
+    } else {
+      if (!coloniasRef.value.includes(data.colonia)) {
+        coloniasRef.value = [data.colonia, ...coloniasRef.value]
+      }
+      dir.colonia = data.colonia
+    }
+  }
+  if (!dir.estado && data.estado) dir.estado = data.estado
+  if (!dir.municipio_alcaldia && data.municipio_alcaldia) dir.municipio_alcaldia = data.municipio_alcaldia
+
+  estado.propuesta = null
+  estado.confirmada = true
+}
+
+function descartarGpsCotizacion(tipo) {
+  gpsCotizacion.value[tipo].propuesta = null
+}
 
 function direccionParaRuta(direccion) {
   return [
@@ -324,8 +392,39 @@ function aseguradoraNombre() {
           </div>
 
           <!-- Origen -->
-          <div class="border-t border-gray-200 pt-4"><p class="text-sm font-medium text-gray-600 mb-3">Dirección de Origen</p>
-<div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+          <div class="border-t border-gray-200 pt-4">
+            <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+              <p class="text-sm font-medium text-gray-600">Dirección de Origen</p>
+              <button type="button" @click="detectarGpsCotizacion('origen')" :disabled="gpsCotizacion.origen.cargando"
+                class="text-xs font-semibold text-indigo-600 hover:text-indigo-800 disabled:opacity-50">
+                {{ gpsCotizacion.origen.cargando ? 'Buscando dirección...' : '📍 Usar mi ubicación actual' }}
+              </button>
+            </div>
+            <div v-if="gpsCotizacion.origen.propuesta" class="mb-4 rounded-2xl border border-indigo-200 bg-indigo-50/90 p-3.5 text-xs space-y-2.5">
+              <div class="flex items-start justify-between gap-2">
+                <div>
+                  <p class="font-bold text-indigo-900">¿Es correcta esta dirección de origen?</p>
+                  <p class="mt-0.5 text-indigo-800 font-medium">{{ gpsCotizacion.origen.propuesta.direccion_completa }}</p>
+                </div>
+                <a :href="`https://www.google.com/maps?q=${gpsCotizacion.origen.propuesta.lat},${gpsCotizacion.origen.propuesta.lng}`" target="_blank" rel="noopener noreferrer"
+                  class="shrink-0 text-[11px] font-semibold text-indigo-600 underline hover:text-indigo-800">
+                  Ver en mapa
+                </a>
+              </div>
+              <div class="flex flex-wrap gap-2">
+                <button type="button" @click="confirmarGpsCotizacion('origen')"
+                  class="rounded-xl bg-indigo-600 px-3.5 py-1.5 font-semibold text-white hover:bg-indigo-700 transition">
+                  ✓ Confirmar dirección
+                </button>
+                <button type="button" @click="descartarGpsCotizacion('origen')"
+                  class="rounded-xl border border-gray-300 bg-white px-3 py-1.5 font-medium text-gray-600 hover:bg-gray-50 transition">
+                  Cancelar
+                </button>
+              </div>
+            </div>
+            <p v-if="gpsCotizacion.origen.confirmada" class="mb-3 text-xs font-medium text-emerald-700">✓ Dirección de origen confirmada. Verifica calle, número y colonia si es necesario.</p>
+            <p v-if="gpsCotizacion.origen.error" class="mb-3 text-xs text-amber-600">{{ gpsCotizacion.origen.error }}</p>
+            <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
                <NeumorphicInput v-model="form.origen.calle" label="Calle" placeholder="Av. Reforma" />
                <NeumorphicInput v-model="form.origen.numero_exterior" label="Núm. Exterior" placeholder="123" />
                <NeumorphicInput v-model="form.origen.numero_interior" label="Núm. Interior" placeholder="Opcional" />
@@ -370,7 +469,38 @@ function aseguradoraNombre() {
           </div>
 
 <!-- Destino -->
-           <div class="border-t border-gray-200 pt-4"><p class="text-sm font-medium text-gray-600 mb-3">Dirección de Destino</p>
+           <div class="border-t border-gray-200 pt-4">
+             <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+               <p class="text-sm font-medium text-gray-600">Dirección de Destino</p>
+               <button type="button" @click="detectarGpsCotizacion('destino')" :disabled="gpsCotizacion.destino.cargando"
+                 class="text-xs font-semibold text-indigo-600 hover:text-indigo-800 disabled:opacity-50">
+                 {{ gpsCotizacion.destino.cargando ? 'Buscando dirección...' : '📍 Usar mi ubicación actual' }}
+               </button>
+             </div>
+             <div v-if="gpsCotizacion.destino.propuesta" class="mb-4 rounded-2xl border border-indigo-200 bg-indigo-50/90 p-3.5 text-xs space-y-2.5">
+               <div class="flex items-start justify-between gap-2">
+                 <div>
+                   <p class="font-bold text-indigo-900">¿Es correcta esta dirección de destino?</p>
+                   <p class="mt-0.5 text-indigo-800 font-medium">{{ gpsCotizacion.destino.propuesta.direccion_completa }}</p>
+                 </div>
+                 <a :href="`https://www.google.com/maps?q=${gpsCotizacion.destino.propuesta.lat},${gpsCotizacion.destino.propuesta.lng}`" target="_blank" rel="noopener noreferrer"
+                   class="shrink-0 text-[11px] font-semibold text-indigo-600 underline hover:text-indigo-800">
+                   Ver en mapa
+                 </a>
+               </div>
+               <div class="flex flex-wrap gap-2">
+                 <button type="button" @click="confirmarGpsCotizacion('destino')"
+                   class="rounded-xl bg-indigo-600 px-3.5 py-1.5 font-semibold text-white hover:bg-indigo-700 transition">
+                   ✓ Confirmar dirección
+                 </button>
+                 <button type="button" @click="descartarGpsCotizacion('destino')"
+                   class="rounded-xl border border-gray-300 bg-white px-3 py-1.5 font-medium text-gray-600 hover:bg-gray-50 transition">
+                   Cancelar
+                 </button>
+               </div>
+             </div>
+             <p v-if="gpsCotizacion.destino.confirmada" class="mb-3 text-xs font-medium text-emerald-700">✓ Dirección de destino confirmada. Verifica calle, número y colonia si es necesario.</p>
+             <p v-if="gpsCotizacion.destino.error" class="mb-3 text-xs text-amber-600">{{ gpsCotizacion.destino.error }}</p>
              <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
                <NeumorphicInput v-model="form.destino.calle" label="Calle" placeholder="Av. Reforma" />
                <NeumorphicInput v-model="form.destino.numero_exterior" label="Núm. Exterior" placeholder="123" />

@@ -53,6 +53,9 @@ Route::get('/rastrear', [LandingController::class, 'rastrear'])
     ->middleware('throttle:30,1')
     ->name('rastrear');
 Route::get('/soporte', [LandingController::class, 'soporte'])->name('soporte');
+Route::get('/api/ubicacion/reverse-geocode', [LandingController::class, 'reverseGeocode'])
+    ->middleware('throttle:30,1')
+    ->name('api.ubicacion.reverse-geocode');
 
 Route::post('/mercadopago/webhook/{referencia}', MercadoPagoWebhookController::class)
     ->where('referencia', '[A-Za-z0-9-]+')
@@ -292,6 +295,7 @@ Route::middleware(['auth'])->prefix('panel')->name('panel.')->group(function () 
     // === Rutas del perfil y notificaciones (todos los roles autenticados) ===
     Route::get('/mi-perfil', [PerfilController::class, 'index'])->name('mi-perfil');
     Route::put('/mi-perfil/telefono', [PerfilController::class, 'updateTelefono'])->name('mi-perfil.telefono');
+    Route::put('/mi-perfil/direccion', [PerfilController::class, 'updateDireccion'])->name('mi-perfil.direccion');
     Route::put('/mi-perfil/password', [PerfilController::class, 'updatePassword'])
         ->middleware('throttle:6,1')
         ->name('mi-perfil.password');

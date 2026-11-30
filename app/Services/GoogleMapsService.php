@@ -226,4 +226,150 @@ class GoogleMapsService
 
         return $puntos;
     }
+
+    /**
+     * Convierte coordenadas GPS en una dirección legible (calle, número, colonia, CP, municipio, estado).
+     * Intenta primero Google Geocoding API y, si no está habilitada o falla, usa OpenStreetMap Nominatim.
+     */
+    public function reverseGeocode(float $lat, float $lng): array
+    {
+        $caBundle = base_path('certs/cacert.pem');
+        $verify = file_exists($caBundle) ? $caBundle : true;
+
+        if ($this->apiKey !== '') {
+            try {
+                $resp = Http::withOptions(['verify' => $verify])
+                    ->timeout(10)
+                    ->get('https://maps.googleapis.com/maps/api/geocode/json', [
+                        'latlng' => "{$lat},{$lng}",
+                        'language' => $this->language ?: 'es',
+                        'region' => $this->country ?: 'MX',
+                        'key' => $this->apiKey,
+                    ]);
+
+                if ($resp->successful() && $resp->json('status') === 'OK') {
+                    $result = $resp->json('results.0');
+                    if (is_array($result)) {
+                        return $this->parsearGoogleGeocode($result, $lat, $lng);
+                    }
+                }
+            } catch (\Throwable $e) {
+                Log::warning('Google Reverse Geocode falló, intentando fallback Nominatim', ['error' => $e->getMessage()]);
+            }
+        }
+
+        try {
+            $resp = Http::withOptions(['verify' => $verify])
+                ->timeout(10)
+                ->withHeaders([
+                    'User-Agent' => 'SIGESGA/1.0 (+https://www.sigesga.com)',
+                    'Accept-Language' => 'es-MX,es;q=0.9',
+                ])
+                ->get('https://nominatim.openstreetmap.org/reverse', [
+                    'format' => 'jsonv2',
+                    'lat' => $lat,
+                    'lon' => $lng,
+                    'addressdetails' => 1,
+                    'zoom' => 18,
+                ]);
+
+            if ($resp->successful() && is_array($resp->json()) && ! empty($resp->json('address'))) {
+                return $this->parsearNominatimGeocode($resp->json(), $lat, $lng);
+            }
+        } catch (\Throwable $e) {
+            Log::warning('Nominatim Reverse Geocode falló', ['error' => $e->getMessage()]);
+        }
+
+        throw new RuntimeException('No se pudo obtener una dirección legible para tu ubicación actual. Escríbela manualmente.');
+    }
+
+    private function parsearGoogleGeocode(array $result, float $lat, float $lng): array
+    {
+        $componentes = $result['address_components'] ?? [];
+        $buscar = function (array $tipos) use ($componentes): string {
+            foreach ($tipos as $tipo) {
+                foreach ($componentes as $comp) {
+                    if (in_array($tipo, $comp['types'] ?? [], true)) {
+                        return trim((string) ($comp['long_name'] ?? ''));
+                    }
+                }
+            }
+
+            return '';
+        };
+
+        $calle = $buscar(['route']);
+        $numero = $buscar(['street_number']);
+        $colonia = $buscar(['sublocality_level_1', 'sublocality', 'neighborhood']);
+        $cp = preg_replace('/\D/', '', $buscar(['postal_code']));
+        $municipio = $buscar(['locality', 'administrative_area_level_2', 'administrative_area_level_3']);
+        $estado = $buscar(['administrative_area_level_1']);
+        $pais = $buscar(['country']) ?: 'México';
+
+        $direccionCompleta = $this->armarDireccionLegible($calle, $numero, $colonia, $municipio, $estado, $cp)
+            ?: trim((string) ($result['formatted_address'] ?? ''));
+
+        return [
+            'direccion_completa' => $direccionCompleta,
+            'calle' => $calle,
+            'numero_exterior' => $numero,
+            'colonia' => $colonia,
+            'codigo_postal' => strlen($cp) === 5 ? $cp : '',
+            'municipio_alcaldia' => $municipio,
+            'estado' => $estado,
+            'pais' => $pais,
+            'lat' => round($lat, 6),
+            'lng' => round($lng, 6),
+            'fuente' => 'google',
+        ];
+    }
+
+    private function parsearNominatimGeocode(array $data, float $lat, float $lng): array
+    {
+        $addr = $data['address'] ?? [];
+        $calle = trim((string) ($addr['road'] ?? $addr['pedestrian'] ?? $addr['residential'] ?? $addr['footway'] ?? ''));
+        $numero = trim((string) ($addr['house_number'] ?? ''));
+        $colonia = trim((string) ($addr['neighbourhood'] ?? $addr['suburb'] ?? $addr['quarter'] ?? $addr['hamlet'] ?? $addr['village'] ?? ''));
+        $cp = preg_replace('/\D/', '', (string) ($addr['postcode'] ?? ''));
+        $municipio = trim((string) ($addr['city'] ?? $addr['town'] ?? $addr['municipality'] ?? $addr['county'] ?? ''));
+        $estado = trim((string) ($addr['state'] ?? ''));
+        $pais = trim((string) ($addr['country'] ?? 'México'));
+
+        $direccionCompleta = $this->armarDireccionLegible($calle, $numero, $colonia, $municipio, $estado, $cp)
+            ?: trim((string) ($data['display_name'] ?? ''));
+
+        return [
+            'direccion_completa' => $direccionCompleta,
+            'calle' => $calle,
+            'numero_exterior' => $numero,
+            'colonia' => $colonia,
+            'codigo_postal' => strlen($cp) === 5 ? $cp : '',
+            'municipio_alcaldia' => $municipio,
+            'estado' => $estado,
+            'pais' => $pais,
+            'lat' => round($lat, 6),
+            'lng' => round($lng, 6),
+            'fuente' => 'osm',
+        ];
+    }
+
+    private function armarDireccionLegible(
+        string $calle,
+        string $numero,
+        string $colonia,
+        string $municipio,
+        string $estado,
+        string $cp
+    ): string {
+        $calleNum = trim($calle . ($numero !== '' ? ' ' . $numero : ''));
+        $partes = array_filter([
+            $calleNum,
+            $colonia !== '' ? 'Col. ' . $colonia : '',
+            $municipio,
+            $estado,
+            strlen($cp) === 5 ? 'C.P. ' . $cp : '',
+        ]);
+
+        return implode(', ', $partes);
+    }
 }

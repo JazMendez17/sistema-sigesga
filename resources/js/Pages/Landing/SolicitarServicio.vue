@@ -2,6 +2,7 @@
 import { computed, ref } from 'vue'
 import { Head, useForm, usePage } from '@inertiajs/vue3'
 import { useTheme } from '@/Composables/useTheme'
+import { detectarDireccionActual } from '@/Composables/useUbicacionGps'
 import CookieConsent from '@/Components/CookieConsent.vue'
 
 useTheme()
@@ -14,8 +15,11 @@ const props = defineProps({
 const page = usePage()
 const flashSuccess = computed(() => page.props.flash?.success || '')
 const authUser = computed(() => page.props.auth?.user || null)
-const ubicandoGps = ref(false)
-const errorGps = ref('')
+
+const gpsEstado = ref({
+  origen: { cargando: false, error: '', propuesta: null, confirmada: false },
+  destino: { cargando: false, error: '', propuesta: null, confirmada: false },
+})
 
 const serviciosDisponibles = computed(() => {
   if (props.tiposServicio?.length) return props.tiposServicio
@@ -46,27 +50,35 @@ const form = useForm({
   acepta_terminos: false,
 })
 
-function obtenerUbicacionActual() {
-  errorGps.value = ''
-  if (!navigator.geolocation) {
-    errorGps.value = 'Tu navegador no permite geolocalización automática.'
-    return
+async function obtenerUbicacionActual(campo) {
+  const estado = gpsEstado.value[campo]
+  estado.error = ''
+  estado.propuesta = null
+  estado.cargando = true
+  try {
+    const data = await detectarDireccionActual()
+    estado.propuesta = data
+  } catch (err) {
+    estado.error = err?.message || 'No se pudo obtener tu dirección.'
+  } finally {
+    estado.cargando = false
   }
-  ubicandoGps.value = true
-  navigator.geolocation.getCurrentPosition(
-    (pos) => {
-      const lat = pos.coords.latitude.toFixed(6)
-      const lng = pos.coords.longitude.toFixed(6)
-      const coords = `GPS: ${lat}, ${lng}`
-      form.ubicacion = form.ubicacion ? `${form.ubicacion} (${coords})` : coords
-      ubicandoGps.value = false
-    },
-    () => {
-      errorGps.value = 'No se pudo obtener tu ubicación. Escríbela manualmente.'
-      ubicandoGps.value = false
-    },
-    { enableHighAccuracy: true, timeout: 10000 }
-  )
+}
+
+function confirmarDireccionDetectada(campo) {
+  const estado = gpsEstado.value[campo]
+  if (!estado.propuesta?.direccion_completa) return
+  if (campo === 'origen') {
+    form.ubicacion = estado.propuesta.direccion_completa
+  } else {
+    form.destino = estado.propuesta.direccion_completa
+  }
+  estado.propuesta = null
+  estado.confirmada = true
+}
+
+function descartarDireccionDetectada(campo) {
+  gpsEstado.value[campo].propuesta = null
 }
 
 const submitForm = () => {
@@ -74,6 +86,8 @@ const submitForm = () => {
     preserveScroll: true,
     onSuccess: () => {
       form.reset('tipo_servicio', 'vehiculo_marca_modelo', 'vehiculo_anio_color', 'vehiculo_placas', 'aseguradora', 'ubicacion', 'destino', 'descripcion', 'acepta_terminos')
+      gpsEstado.value.origen.confirmada = false
+      gpsEstado.value.destino.confirmada = false
     },
   })
 }
@@ -224,23 +238,76 @@ const submitForm = () => {
             </div>
 
             <div>
-              <div class="flex items-center justify-between mb-1.5">
+              <div class="flex flex-wrap items-center justify-between gap-2 mb-1.5">
                 <label class="block text-xs font-semibold uppercase text-gray-500">Ubicación de origen *</label>
-                <button type="button" @click="obtenerUbicacionActual" :disabled="ubicandoGps"
+                <button type="button" @click="obtenerUbicacionActual('origen')" :disabled="gpsEstado.origen.cargando"
                   class="text-xs font-semibold text-indigo-600 hover:text-indigo-800 disabled:opacity-50">
-                  {{ ubicandoGps ? 'Obteniendo GPS...' : '📍 Usar mi ubicación actual' }}
+                  {{ gpsEstado.origen.cargando ? 'Buscando dirección...' : '📍 Usar mi ubicación actual' }}
                 </button>
               </div>
-              <input v-model="form.ubicacion" type="text" required placeholder="Calle, número, colonia, municipio y referencias"
+              <input v-model="form.ubicacion" @input="gpsEstado.origen.confirmada = false" type="text" required placeholder="Ej. Venustiano Carranza 5, Col. Centro, Municipio, C.P."
                 class="w-full rounded-2xl bg-[#EEF2F7] px-4 py-3 text-sm text-gray-800 shadow-[inset_4px_4px_8px_#d0d5da,inset_-4px_-4px_8px_#ffffff] focus:outline-none focus:ring-2 focus:ring-indigo-300" />
-              <p v-if="errorGps" class="mt-1 text-xs text-amber-600">{{ errorGps }}</p>
+              <div v-if="gpsEstado.origen.propuesta" class="mt-2 rounded-2xl border border-indigo-200 bg-indigo-50/90 p-3.5 text-xs space-y-2.5">
+                <div class="flex items-start justify-between gap-2">
+                  <div>
+                    <p class="font-bold text-indigo-900">¿Es correcta esta dirección de origen?</p>
+                    <p class="mt-0.5 text-indigo-800 font-medium">{{ gpsEstado.origen.propuesta.direccion_completa }}</p>
+                  </div>
+                  <a :href="`https://www.google.com/maps?q=${gpsEstado.origen.propuesta.lat},${gpsEstado.origen.propuesta.lng}`" target="_blank" rel="noopener noreferrer"
+                    class="shrink-0 text-[11px] font-semibold text-indigo-600 underline hover:text-indigo-800">
+                    Ver en mapa
+                  </a>
+                </div>
+                <div class="flex flex-wrap gap-2">
+                  <button type="button" @click="confirmarDireccionDetectada('origen')"
+                    class="rounded-xl bg-indigo-600 px-3.5 py-1.5 font-semibold text-white hover:bg-indigo-700 transition">
+                    ✓ Confirmar dirección
+                  </button>
+                  <button type="button" @click="descartarDireccionDetectada('origen')"
+                    class="rounded-xl border border-gray-300 bg-white px-3 py-1.5 font-medium text-gray-600 hover:bg-gray-50 transition">
+                    Cancelar y escribir manual
+                  </button>
+                </div>
+              </div>
+              <p v-if="gpsEstado.origen.confirmada" class="mt-1 text-xs font-medium text-emerald-700">✓ Dirección de origen confirmada. Puedes ajustar número exterior o referencias si hace falta.</p>
+              <p v-if="gpsEstado.origen.error" class="mt-1 text-xs text-amber-600">{{ gpsEstado.origen.error }}</p>
               <p v-if="form.errors.ubicacion" class="mt-1 text-xs text-red-500">{{ form.errors.ubicacion }}</p>
             </div>
 
             <div>
-              <label class="block text-xs font-semibold uppercase text-gray-500 mb-1.5">Dirección de destino (opcional)</label>
-              <input v-model="form.destino" type="text" placeholder="Taller, agencia o domicilio de entrega"
+              <div class="flex flex-wrap items-center justify-between gap-2 mb-1.5">
+                <label class="block text-xs font-semibold uppercase text-gray-500">Dirección de destino (opcional)</label>
+                <button type="button" @click="obtenerUbicacionActual('destino')" :disabled="gpsEstado.destino.cargando"
+                  class="text-xs font-semibold text-indigo-600 hover:text-indigo-800 disabled:opacity-50">
+                  {{ gpsEstado.destino.cargando ? 'Buscando dirección...' : '📍 Usar mi ubicación actual' }}
+                </button>
+              </div>
+              <input v-model="form.destino" @input="gpsEstado.destino.confirmada = false" type="text" placeholder="Ej. Venustiano Carranza 5, taller, agencia o domicilio de entrega"
                 class="w-full rounded-2xl bg-[#EEF2F7] px-4 py-3 text-sm text-gray-800 shadow-[inset_4px_4px_8px_#d0d5da,inset_-4px_-4px_8px_#ffffff] focus:outline-none focus:ring-2 focus:ring-indigo-300" />
+              <div v-if="gpsEstado.destino.propuesta" class="mt-2 rounded-2xl border border-indigo-200 bg-indigo-50/90 p-3.5 text-xs space-y-2.5">
+                <div class="flex items-start justify-between gap-2">
+                  <div>
+                    <p class="font-bold text-indigo-900">¿Es correcta esta dirección de destino?</p>
+                    <p class="mt-0.5 text-indigo-800 font-medium">{{ gpsEstado.destino.propuesta.direccion_completa }}</p>
+                  </div>
+                  <a :href="`https://www.google.com/maps?q=${gpsEstado.destino.propuesta.lat},${gpsEstado.destino.propuesta.lng}`" target="_blank" rel="noopener noreferrer"
+                    class="shrink-0 text-[11px] font-semibold text-indigo-600 underline hover:text-indigo-800">
+                    Ver en mapa
+                  </a>
+                </div>
+                <div class="flex flex-wrap gap-2">
+                  <button type="button" @click="confirmarDireccionDetectada('destino')"
+                    class="rounded-xl bg-indigo-600 px-3.5 py-1.5 font-semibold text-white hover:bg-indigo-700 transition">
+                    ✓ Confirmar dirección
+                  </button>
+                  <button type="button" @click="descartarDireccionDetectada('destino')"
+                    class="rounded-xl border border-gray-300 bg-white px-3 py-1.5 font-medium text-gray-600 hover:bg-gray-50 transition">
+                    Cancelar y escribir manual
+                  </button>
+                </div>
+              </div>
+              <p v-if="gpsEstado.destino.confirmada" class="mt-1 text-xs font-medium text-emerald-700">✓ Dirección de destino confirmada. Puedes ajustar detalles si hace falta.</p>
+              <p v-if="gpsEstado.destino.error" class="mt-1 text-xs text-amber-600">{{ gpsEstado.destino.error }}</p>
             </div>
 
             <div>

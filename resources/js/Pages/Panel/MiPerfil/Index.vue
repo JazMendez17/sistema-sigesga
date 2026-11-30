@@ -3,6 +3,7 @@ import { ref, computed } from 'vue'
 import { router, useForm, usePage } from '@inertiajs/vue3'
 import AppLayout from '@/Pages/Panel/AppLayout.vue'
 import { usePasswordStrength } from '@/Composables/usePasswordStrength'
+import { detectarDireccionActual } from '@/Composables/useUbicacionGps'
 import PasswordStrengthIndicator from '@/Components/PasswordStrengthIndicator.vue'
 
 const page = usePage()
@@ -110,6 +111,57 @@ function deleteFoto() {
 }
 
 const perfilData = computed(() => empleado.value || cliente.value || null)
+
+const editingDireccion = ref(false)
+const gpsPerfil = ref({ cargando: false, error: '', propuesta: null, confirmada: false })
+const direccionForm = useForm({
+  calle: cliente.value?.calle || '',
+  numero_exterior: cliente.value?.numero_exterior || '',
+  numero_interior: cliente.value?.numero_interior || '',
+  colonia: cliente.value?.colonia || '',
+  codigo_postal: cliente.value?.codigo_postal || '',
+  municipio_alcaldia: cliente.value?.municipio_alcaldia || '',
+  estado: cliente.value?.estado || '',
+  pais: cliente.value?.pais || 'México',
+  referencias: cliente.value?.referencias || '',
+})
+
+async function detectarDireccionPerfil() {
+  gpsPerfil.value.error = ''
+  gpsPerfil.value.propuesta = null
+  gpsPerfil.value.cargando = true
+  try {
+    gpsPerfil.value.propuesta = await detectarDireccionActual()
+  } catch (err) {
+    gpsPerfil.value.error = err?.message || 'No se pudo obtener tu ubicación.'
+  } finally {
+    gpsPerfil.value.cargando = false
+  }
+}
+
+function confirmarDireccionPerfil() {
+  const data = gpsPerfil.value.propuesta
+  if (!data) return
+  direccionForm.calle = data.calle || data.direccion_completa || ''
+  direccionForm.numero_exterior = data.numero_exterior || ''
+  direccionForm.colonia = data.colonia || ''
+  direccionForm.codigo_postal = data.codigo_postal || ''
+  direccionForm.municipio_alcaldia = data.municipio_alcaldia || ''
+  direccionForm.estado = data.estado || ''
+  direccionForm.pais = data.pais || 'México'
+  gpsPerfil.value.propuesta = null
+  gpsPerfil.value.confirmada = true
+}
+
+function guardarDireccionPerfil() {
+  direccionForm.put(route('panel.mi-perfil.direccion'), {
+    preserveScroll: true,
+    onSuccess: () => {
+      editingDireccion.value = false
+      gpsPerfil.value.confirmada = false
+    },
+  })
+}
 </script>
 
 <template>
@@ -222,7 +274,108 @@ const perfilData = computed(() => empleado.value || cliente.value || null)
           </div>
 
           <div v-if="perfilData" class="rounded-3xl bg-[var(--color-surface)] p-6 shadow-[8px_8px_16px_var(--neumorphic-dark),-8px_-8px_16px_var(--neumorphic-light)] space-y-4">
-            <h3 class="text-lg font-semibold" style="color: var(--color-text)">Datos Registrados</h3>
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <h3 class="text-lg font-semibold" style="color: var(--color-text)">Datos Registrados</h3>
+              <button
+                v-if="cliente && !editingDireccion"
+                type="button"
+                @click="editingDireccion = true"
+                class="text-xs font-semibold px-3.5 py-1.5 rounded-xl text-white transition-all"
+                :style="{ backgroundColor: 'var(--color-primary)' }"
+              >
+                📍 Actualizar dirección
+              </button>
+            </div>
+
+            <div v-if="cliente && editingDireccion" class="rounded-2xl p-4 space-y-4 border border-indigo-200/60" style="background-color: var(--color-bg)">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <p class="text-sm font-semibold" style="color: var(--color-text)">Editar Dirección</p>
+                <button
+                  type="button"
+                  @click="detectarDireccionPerfil"
+                  :disabled="gpsPerfil.cargando"
+                  class="text-xs font-semibold text-indigo-600 hover:text-indigo-800 disabled:opacity-50"
+                >
+                  {{ gpsPerfil.cargando ? 'Buscando dirección...' : '📍 Usar mi ubicación actual' }}
+                </button>
+              </div>
+
+              <div v-if="gpsPerfil.propuesta" class="rounded-2xl border border-indigo-200 bg-indigo-50/90 p-3.5 text-xs space-y-2.5">
+                <div class="flex items-start justify-between gap-2">
+                  <div>
+                    <p class="font-bold text-indigo-900">¿Es correcta tu dirección detectada?</p>
+                    <p class="mt-0.5 text-indigo-800 font-medium">{{ gpsPerfil.propuesta.direccion_completa }}</p>
+                  </div>
+                  <a :href="`https://www.google.com/maps?q=${gpsPerfil.propuesta.lat},${gpsPerfil.propuesta.lng}`" target="_blank" rel="noopener noreferrer"
+                    class="shrink-0 text-[11px] font-semibold text-indigo-600 underline hover:text-indigo-800">
+                    Ver en mapa
+                  </a>
+                </div>
+                <div class="flex flex-wrap gap-2">
+                  <button type="button" @click="confirmarDireccionPerfil"
+                    class="rounded-xl bg-indigo-600 px-3.5 py-1.5 font-semibold text-white hover:bg-indigo-700 transition">
+                    ✓ Confirmar dirección
+                  </button>
+                  <button type="button" @click="gpsPerfil.propuesta = null"
+                    class="rounded-xl border border-gray-300 bg-white px-3 py-1.5 font-medium text-gray-600 hover:bg-gray-50 transition">
+                    Cancelar
+                  </button>
+                </div>
+              </div>
+              <p v-if="gpsPerfil.confirmada" class="text-xs font-medium text-emerald-700">✓ Dirección confirmada. Revisa los campos y presiona Guardar Dirección.</p>
+              <p v-if="gpsPerfil.error" class="text-xs text-amber-600">{{ gpsPerfil.error }}</p>
+
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label class="text-xs opacity-60 uppercase tracking-wider block mb-1" style="color: var(--color-text)">Calle *</label>
+                  <input v-model="direccionForm.calle" type="text" placeholder="Ej. Venustiano Carranza" class="w-full px-3.5 py-2 rounded-xl text-sm shadow-[inset_3px_3px_6px_var(--neumorphic-dark),inset_-3px_-3px_6px_var(--neumorphic-light)] focus:outline-none" style="background-color: var(--color-surface); color: var(--color-text)" />
+                  <p v-if="direccionForm.errors.calle" class="text-xs text-red-500 mt-1">{{ direccionForm.errors.calle }}</p>
+                </div>
+                <div class="grid grid-cols-2 gap-2">
+                  <div>
+                    <label class="text-xs opacity-60 uppercase tracking-wider block mb-1" style="color: var(--color-text)">Núm. Ext.</label>
+                    <input v-model="direccionForm.numero_exterior" type="text" placeholder="Ej. 5" class="w-full px-3.5 py-2 rounded-xl text-sm shadow-[inset_3px_3px_6px_var(--neumorphic-dark),inset_-3px_-3px_6px_var(--neumorphic-light)] focus:outline-none" style="background-color: var(--color-surface); color: var(--color-text)" />
+                  </div>
+                  <div>
+                    <label class="text-xs opacity-60 uppercase tracking-wider block mb-1" style="color: var(--color-text)">Núm. Int.</label>
+                    <input v-model="direccionForm.numero_interior" type="text" placeholder="Opcional" class="w-full px-3.5 py-2 rounded-xl text-sm shadow-[inset_3px_3px_6px_var(--neumorphic-dark),inset_-3px_-3px_6px_var(--neumorphic-light)] focus:outline-none" style="background-color: var(--color-surface); color: var(--color-text)" />
+                  </div>
+                </div>
+                <div>
+                  <label class="text-xs opacity-60 uppercase tracking-wider block mb-1" style="color: var(--color-text)">Colonia</label>
+                  <input v-model="direccionForm.colonia" type="text" placeholder="Colonia" class="w-full px-3.5 py-2 rounded-xl text-sm shadow-[inset_3px_3px_6px_var(--neumorphic-dark),inset_-3px_-3px_6px_var(--neumorphic-light)] focus:outline-none" style="background-color: var(--color-surface); color: var(--color-text)" />
+                </div>
+                <div>
+                  <label class="text-xs opacity-60 uppercase tracking-wider block mb-1" style="color: var(--color-text)">Código Postal</label>
+                  <input v-model="direccionForm.codigo_postal" type="text" maxlength="5" placeholder="Ej. 56100" class="w-full px-3.5 py-2 rounded-xl text-sm shadow-[inset_3px_3px_6px_var(--neumorphic-dark),inset_-3px_-3px_6px_var(--neumorphic-light)] focus:outline-none" style="background-color: var(--color-surface); color: var(--color-text)" />
+                </div>
+                <div>
+                  <label class="text-xs opacity-60 uppercase tracking-wider block mb-1" style="color: var(--color-text)">Municipio / Alcaldía</label>
+                  <input v-model="direccionForm.municipio_alcaldia" type="text" placeholder="Municipio" class="w-full px-3.5 py-2 rounded-xl text-sm shadow-[inset_3px_3px_6px_var(--neumorphic-dark),inset_-3px_-3px_6px_var(--neumorphic-light)] focus:outline-none" style="background-color: var(--color-surface); color: var(--color-text)" />
+                </div>
+                <div>
+                  <label class="text-xs opacity-60 uppercase tracking-wider block mb-1" style="color: var(--color-text)">Estado</label>
+                  <input v-model="direccionForm.estado" type="text" placeholder="Estado" class="w-full px-3.5 py-2 rounded-xl text-sm shadow-[inset_3px_3px_6px_var(--neumorphic-dark),inset_-3px_-3px_6px_var(--neumorphic-light)] focus:outline-none" style="background-color: var(--color-surface); color: var(--color-text)" />
+                </div>
+                <div class="sm:col-span-2">
+                  <label class="text-xs opacity-60 uppercase tracking-wider block mb-1" style="color: var(--color-text)">Referencias</label>
+                  <input v-model="direccionForm.referencias" type="text" placeholder="Entre calles o referencia visual" class="w-full px-3.5 py-2 rounded-xl text-sm shadow-[inset_3px_3px_6px_var(--neumorphic-dark),inset_-3px_-3px_6px_var(--neumorphic-light)] focus:outline-none" style="background-color: var(--color-surface); color: var(--color-text)" />
+                </div>
+              </div>
+
+              <div class="flex items-center gap-2 pt-1">
+                <button type="button" @click="guardarDireccionPerfil" :disabled="direccionForm.processing"
+                  class="text-sm font-medium px-5 py-2 rounded-xl text-white transition-all disabled:opacity-50"
+                  :style="{ backgroundColor: 'var(--color-primary)' }">
+                  {{ direccionForm.processing ? 'Guardando...' : 'Guardar Dirección' }}
+                </button>
+                <button type="button" @click="editingDireccion = false; gpsPerfil.propuesta = null"
+                  class="text-sm px-5 py-2 rounded-xl shadow-[3px_3px_6px_var(--neumorphic-dark),-3px_-3px_6px_var(--neumorphic-light)]"
+                  style="color: var(--color-text)">
+                  Cancelar
+                </button>
+              </div>
+            </div>
             <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
               <div class="rounded-2xl p-4 shadow-[inset_4px_4px_8px_var(--neumorphic-dark),inset_-4px_-4px_8px_var(--neumorphic-light)]" style="background-color: var(--color-bg)">
                 <p class="text-xs opacity-60 uppercase tracking-wider" style="color: var(--color-text)">Nombre Completo</p>

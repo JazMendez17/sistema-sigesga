@@ -183,4 +183,51 @@ class PerfilController extends Controller
 
         return back()->with('success', 'Foto de perfil eliminada correctamente');
     }
+
+    // Actualizar dirección registrada del cliente en su perfil
+    public function updateDireccion(Request $request)
+    {
+        $user = auth()->user();
+        if ($user->rol !== 'cliente') {
+            abort(403);
+        }
+
+        $validated = $request->validate([
+            'calle' => ['required', 'string', 'max:150'],
+            'numero_exterior' => ['nullable', 'string', 'max:30'],
+            'numero_interior' => ['nullable', 'string', 'max:30'],
+            'colonia' => ['nullable', 'string', 'max:120'],
+            'codigo_postal' => ['nullable', 'string', 'max:10'],
+            'municipio_alcaldia' => ['nullable', 'string', 'max:120'],
+            'estado' => ['nullable', 'string', 'max:120'],
+            'pais' => ['nullable', 'string', 'max:80'],
+            'referencias' => ['nullable', 'string', 'max:255'],
+        ]);
+
+        $cliente = Cliente::with('direccion')
+            ->where('empresa_id', $user->empresa_id)
+            ->where('usuario_id', $user->id)
+            ->firstOrFail();
+
+        $payload = [
+            'calle' => $validated['calle'],
+            'numero_exterior' => $validated['numero_exterior'] ?? null,
+            'numero_interior' => $validated['numero_interior'] ?? null,
+            'colonia' => $validated['colonia'] ?? null,
+            'codigo_postal' => $validated['codigo_postal'] ?? null,
+            'municipio_alcaldia' => $validated['municipio_alcaldia'] ?? null,
+            'estado' => $validated['estado'] ?? null,
+            'pais' => $validated['pais'] ?: 'México',
+            'referencias' => $validated['referencias'] ?? null,
+        ];
+
+        if ($cliente->direccion) {
+            $cliente->direccion->update($payload);
+        } else {
+            $direccion = \App\Models\Direccione::create($payload);
+            $cliente->update(['direccion_id' => $direccion->id]);
+        }
+
+        return back()->with('success', 'Dirección actualizada correctamente');
+    }
 }
