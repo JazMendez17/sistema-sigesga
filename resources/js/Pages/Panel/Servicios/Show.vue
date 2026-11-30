@@ -14,6 +14,7 @@ const puedeOperar = computed(() => ['superadmin', 'admin', 'cotizador', 'operado
 const rutaRegreso = computed(() => page.props.auth?.user?.rol === 'cliente' ? 'panel.cliente.cotizaciones' : 'panel.servicios.index')
 
 const RADIO_MAXIMO_METROS = 3
+const MAX_COMPENSACION_ACCURACY = 1000
 const verificandoGps = ref(false)
 const alertaDistancia = ref('')
 const mostrarModal = ref(false)
@@ -24,6 +25,7 @@ const form = useForm({
   observaciones: '',
   operador_lat: null,
   operador_lng: null,
+  operador_accuracy: null,
 })
 
 const formCancelacion = useForm({
@@ -49,7 +51,11 @@ function obtenerPosicionOperador() {
       return
     }
     navigator.geolocation.getCurrentPosition(
-      (pos) => resolve({ lat: pos.coords.latitude, lng: pos.coords.longitude }),
+      (pos) => resolve({
+        lat: pos.coords.latitude,
+        lng: pos.coords.longitude,
+        accuracy: Number(pos.coords.accuracy || 0),
+      }),
       (err) => {
         if (err?.code === 1) {
           reject(new Error('Permiso de GPS denegado. Activa tu ubicación para confirmar tu llegada.'))
@@ -78,11 +84,15 @@ async function validarCercaniaOperador(estadoObjetivo) {
 
     if (targetLat !== null && targetLat !== undefined && targetLng !== null && targetLng !== undefined) {
       const dist = calcularDistanciaMetros(coords.lat, coords.lng, Number(targetLat), Number(targetLng))
-      if (dist > RADIO_MAXIMO_METROS) {
+      const margenAccuracy = Math.min(Math.max(coords.accuracy || 0, 0), MAX_COMPENSACION_ACCURACY)
+      const distEfectiva = Math.max(0, dist - margenAccuracy)
+
+      if (distEfectiva > RADIO_MAXIMO_METROS) {
         const distTexto = dist >= 1000 ? `${(dist / 1000).toFixed(2)} km` : `${dist.toFixed(1)} m`
+        const accTexto = coords.accuracy > 0 ? ` · precisión GPS ±${Math.round(coords.accuracy)} m` : ''
         const msg = esOrigen
-          ? `Acércate al destino de origen, estás demasiado lejos (${distTexto}). Debes estar a máximo ${RADIO_MAXIMO_METROS} metros del punto indicado por el cliente.`
-          : `Acércate al destino, estás demasiado lejos (${distTexto}). Debes estar a máximo ${RADIO_MAXIMO_METROS} metros del punto indicado por el cliente.`
+          ? `Acércate al origen, estás demasiado lejos (${distTexto}${accTexto}). Debes estar a máximo ${RADIO_MAXIMO_METROS} metros del punto indicado por el cliente.`
+          : `Acércate al destino, estás demasiado lejos (${distTexto}${accTexto}). Debes estar a máximo ${RADIO_MAXIMO_METROS} metros del punto indicado por el cliente.`
         alertaDistancia.value = msg
         showValidationErrors([msg])
         return { ok: false, coords }
@@ -106,6 +116,7 @@ async function finalizar() {
   form.estado = 'finalizado'
   form.operador_lat = coords?.lat ?? null
   form.operador_lng = coords?.lng ?? null
+  form.operador_accuracy = coords?.accuracy ?? null
   form.post(route('panel.servicios.avanzar', { id: props.servicio.id }), {
     onSuccess: () => { mostrarModal.value = false },
   })
@@ -123,6 +134,7 @@ async function avanzar(estado) {
     if (!ok) return
     form.operador_lat = coords?.lat ?? null
     form.operador_lng = coords?.lng ?? null
+    form.operador_accuracy = coords?.accuracy ?? null
     mostrarModal.value = true
     return
   }
@@ -134,6 +146,7 @@ async function avanzar(estado) {
     estado,
     operador_lat: coords?.lat ?? null,
     operador_lng: coords?.lng ?? null,
+    operador_accuracy: coords?.accuracy ?? null,
   })
 }
 
