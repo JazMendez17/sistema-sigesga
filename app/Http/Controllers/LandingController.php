@@ -228,6 +228,51 @@ class LandingController extends Controller
         ]);
     }
 
+    public function evaluarPublico(Request $request, int $id)
+    {
+        $servicio = Servicio::with(['cotizacion.cliente', 'cotizacion.tipoServicio', 'calificacionesServicio'])
+            ->where('estado', 'finalizado')
+            ->findOrFail($id);
+
+        return Inertia::render('Panel/EvaluarServicio', [
+            'servicio' => [
+                'id' => $servicio->id,
+                'folio' => 'SVC-' . str_pad((string) $servicio->id, 5, '0', STR_PAD_LEFT),
+                'cliente' => $servicio->cotizacion?->cliente?->nombre ?? '—',
+                'tipo' => $servicio->cotizacion?->tipoServicio?->nombre ?? 'Asistencia vial',
+                'fecha' => $servicio->created_at?->format('d/m/Y'),
+            ],
+            'submitUrl' => \Illuminate\Support\Facades\URL::signedRoute('evaluar.publico.store', ['id' => $servicio->id]),
+            'yaEvaluado' => (bool) $servicio->calificacionesServicio,
+            'esPublico' => true,
+        ]);
+    }
+
+    public function guardarEvaluacionPublica(Request $request, int $id)
+    {
+        $validated = $request->validate([
+            'estrellas' => ['required', 'integer', 'min:1', 'max:5'],
+            'comentario' => ['nullable', 'string', 'max:500'],
+        ]);
+
+        $servicio = Servicio::with(['cotizacion', 'calificacionesServicio'])
+            ->where('estado', 'finalizado')
+            ->findOrFail($id);
+
+        if (!$servicio->calificacionesServicio) {
+            \App\Models\CalificacionesServicio::create([
+                'servicio_id' => $servicio->id,
+                'cliente_id' => $servicio->cotizacion?->cliente_id,
+                'calificacion' => (int) $validated['estrellas'],
+                'comentarios' => $validated['comentario'] ?? null,
+                'fecha_calificacion' => now(),
+            ]);
+        }
+
+        return redirect(\Illuminate\Support\Facades\URL::signedRoute('evaluar.publico', ['id' => $servicio->id]))
+            ->with('success', '¡Gracias por evaluar nuestro servicio!');
+    }
+
     public function reverseGeocode(Request $request, \App\Services\GoogleMapsService $maps)
     {
         $validated = $request->validate([

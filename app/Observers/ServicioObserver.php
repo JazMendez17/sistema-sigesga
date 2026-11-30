@@ -168,8 +168,9 @@ class ServicioObserver
 
     protected function notificarFinalizado($s, $folio, $opNombre, $kms, $clienteId, $operadorId): void
     {
+        $urlEvaluacion = \Illuminate\Support\Facades\URL::signedRoute('evaluar.publico', ['id' => $s->id]);
         $this->notificar($s, $clienteId,
-            "El servicio {$folio} ha sido finalizado. Evalúa nuestra atención: " . url('/panel/evaluar-servicio/' . $s->id));
+            "El servicio {$folio} ha sido finalizado. Evalúa nuestra atención: {$urlEvaluacion}");
         $this->notificar($s, $operadorId,
             "Servicio {$folio} concluido con éxito.");
         $this->notificarRoles($s, self::ROLES_GESTION,

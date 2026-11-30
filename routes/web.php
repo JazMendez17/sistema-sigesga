@@ -52,6 +52,14 @@ Route::post('/solicitar', [LandingController::class, 'solicitarStore'])
 Route::get('/rastrear', [LandingController::class, 'rastrear'])
     ->middleware('throttle:30,1')
     ->name('rastrear');
+Route::get('/evaluar-servicio/{id}', [LandingController::class, 'evaluarPublico'])
+    ->whereNumber('id')
+    ->middleware('signed')
+    ->name('evaluar.publico');
+Route::post('/evaluar-servicio/{id}', [LandingController::class, 'guardarEvaluacionPublica'])
+    ->whereNumber('id')
+    ->middleware(['signed', 'throttle:10,1'])
+    ->name('evaluar.publico.store');
 Route::get('/api/ubicacion/reverse-geocode', [LandingController::class, 'reverseGeocode'])
     ->middleware('throttle:30,1')
     ->name('api.ubicacion.reverse-geocode');
