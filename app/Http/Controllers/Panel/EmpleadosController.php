@@ -195,19 +195,27 @@ class EmpleadosController extends Controller
                 );
             }
 
-            if ($empleado->usuario) {
+            $usuarioVinculado = $empleado->usuario
+                ?: (!empty($empleado->correo)
+                    ? Usuario::where('empresa_id', $empleado->empresa_id)->where('email', $empleado->correo)->first()
+                    : null);
+
+            if ($usuarioVinculado) {
                 $sync = [
                     'name' => trim($empleado->nombre . ' ' . ($empleado->apellido_paterno ?? '') . ' ' . ($empleado->apellido_materno ?? '')),
                 ];
-                if (!empty($empleado->correo) && !Usuario::where('email', $empleado->correo)->where('id', '!=', $empleado->usuario->id)->exists()) {
+                if (!$usuarioVinculado->empleado_id && !Usuario::where('empleado_id', $empleado->id)->where('id', '!=', $usuarioVinculado->id)->exists()) {
+                    $sync['empleado_id'] = $empleado->id;
+                }
+                if (!empty($empleado->correo) && !Usuario::where('email', $empleado->correo)->where('id', '!=', $usuarioVinculado->id)->exists()) {
                     $sync['email'] = $empleado->correo;
                 }
-                if (!$empleado->usuario->isSuperAdmin() && $empleado->usuario->id !== Auth::id()) {
+                if (!$usuarioVinculado->isSuperAdmin() && $usuarioVinculado->id !== Auth::id()) {
                     if ($nuevoRol !== 'admin' || Auth::user()?->isSuperAdmin()) {
                         $sync['rol'] = $nuevoRol;
                     }
                 }
-                $empleado->usuario->update($sync);
+                $usuarioVinculado->update($sync);
             }
         });
 
