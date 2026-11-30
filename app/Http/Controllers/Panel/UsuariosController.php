@@ -342,15 +342,42 @@ class UsuariosController extends Controller
             return redirect()->back()->with('error', 'No se puede eliminar al último Super Administrador del sistema.');
         }
 
-        DB::transaction(function () use ($usuario) {
+        DB::transaction(function () use ($usuario, $actor) {
             Auditoria::registrar($usuario);
 
-            // Desvincular referencias que podrían bloquear el borrado físico sin perder historial comercial
-            Cliente::where('usuario_id', $usuario->id)->update(['usuario_id' => null]);
-            Cotizacione::where('usuario_creador_id', $usuario->id)->update(['usuario_creador_id' => null]);
-            AutorizacionesCancelacione::where('usuario_solicitante_id', $usuario->id)->update(['usuario_solicitante_id' => null]);
-            AutorizacionesCancelacione::where('usuario_resolutor_id', $usuario->id)->update(['usuario_resolutor_id' => null]);
-            Usuario::where('desbloqueada_por', $usuario->id)->update(['desbloqueada_por' => null]);
+            // Desvincular o reasignar referencias que podrían bloquear el borrado físico sin perder historial comercial
+            \App\Models\Notificacione::where('usuario_id', $usuario->id)->delete();
+            if (\Illuminate\Support\Facades\Schema::hasTable('sessions')) {
+                DB::table('sessions')->where('user_id', $usuario->id)->delete();
+            }
+
+            if (DB::getDriverName() === 'mysql') {
+                $refs = DB::select(
+                    "SELECT k.TABLE_NAME AS tabla, k.COLUMN_NAME AS columna, c.IS_NULLABLE AS es_nullable
+                     FROM information_schema.KEY_COLUMN_USAGE k
+                     JOIN information_schema.COLUMNS c
+                       ON c.TABLE_SCHEMA = k.TABLE_SCHEMA
+                      AND c.TABLE_NAME = k.TABLE_NAME
+                      AND c.COLUMN_NAME = k.COLUMN_NAME
+                     WHERE k.TABLE_SCHEMA = DATABASE()
+                       AND k.REFERENCED_TABLE_NAME = 'usuarios'
+                       AND k.REFERENCED_COLUMN_NAME = 'id'"
+                );
+
+                foreach ($refs as $ref) {
+                    if ($ref->es_nullable === 'YES') {
+                        DB::table($ref->tabla)->where($ref->columna, $usuario->id)->update([$ref->columna => null]);
+                    } elseif ($actor->id !== $usuario->id) {
+                        DB::table($ref->tabla)->where($ref->columna, $usuario->id)->update([$ref->columna => $actor->id]);
+                    }
+                }
+            } else {
+                Cliente::where('usuario_id', $usuario->id)->update(['usuario_id' => null]);
+                Cotizacione::where('usuario_creador_id', $usuario->id)->update(['usuario_creador_id' => null]);
+                AutorizacionesCancelacione::where('usuario_solicitante_id', $usuario->id)->update(['usuario_solicitante_id' => null]);
+                AutorizacionesCancelacione::where('usuario_resolutor_id', $usuario->id)->update(['usuario_resolutor_id' => null]);
+                Usuario::where('desbloqueada_por', $usuario->id)->update(['desbloqueada_por' => null]);
+            }
 
             $usuario->delete();
         });

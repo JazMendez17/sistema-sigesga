@@ -236,24 +236,16 @@ class EmpleadosController extends Controller
 
                 if ($usuario && $usuario->id !== Auth::id()) {
                     \App\Models\Notificacione::where('usuario_id', $usuario->id)->delete();
-                    Usuario::where('desbloqueada_por', $usuario->id)->update(['desbloqueada_por' => null]);
-                    \App\Models\Cliente::where('usuario_id', $usuario->id)->update(['usuario_id' => null]);
-                    \App\Models\Cotizacione::where('usuario_creador_id', $usuario->id)->update(['usuario_creador_id' => null]);
-                    \App\Models\AutorizacionesCancelacione::where('usuario_solicitante_id', $usuario->id)->update(['usuario_solicitante_id' => null]);
-                    \App\Models\AutorizacionesCancelacione::where('usuario_resolutor_id', $usuario->id)->update(['usuario_resolutor_id' => null]);
-                    if (\Illuminate\Support\Facades\Schema::hasTable('pagos_cotizacion')) {
-                        DB::table('pagos_cotizacion')->where('usuario_id', $usuario->id)->update(['usuario_id' => null]);
-                    }
                     if (\Illuminate\Support\Facades\Schema::hasTable('sessions')) {
                         DB::table('sessions')->where('user_id', $usuario->id)->delete();
                     }
-                    $this->desvincularReferenciasDinamicas('usuarios', $usuario->id);
+                    $this->desvincularReferenciasDinamicas('usuarios', $usuario->id, Auth::id());
                     Auditoria::registrar($usuario);
                     $usuario->delete();
                 }
 
                 Usuario::where('empleado_id', $empleado->id)->update(['empleado_id' => null]);
-                $this->desvincularReferenciasDinamicas('empleados', $empleado->id);
+                $this->desvincularReferenciasDinamicas('empleados', $empleado->id, null);
                 Auditoria::registrar($empleado);
                 $empleado->delete();
 
@@ -280,10 +272,11 @@ class EmpleadosController extends Controller
     }
 
     /**
-     * Desvincula cualquier llave foránea nullable que apunte a la tabla/id dado en MySQL,
-     * para garantizar borrado físico real sin errores por restricciones heredadas.
+     * Desvincula (o reasigna al usuario actor si la columna es NOT NULL en producción)
+     * cualquier llave foránea que apunte a la tabla/id dado en MySQL,
+     * para garantizar borrado físico real sin errores 1451 ni 1048.
      */
-    private function desvincularReferenciasDinamicas(string $tablaPadre, int $id): void
+    private function desvincularReferenciasDinamicas(string $tablaPadre, int $id, ?int $reemplazoSiNotNull = null): void
     {
         if (DB::getDriverName() !== 'mysql') {
             return;
@@ -308,6 +301,8 @@ class EmpleadosController extends Controller
             }
             if ($ref->es_nullable === 'YES') {
                 DB::table($ref->tabla)->where($ref->columna, $id)->update([$ref->columna => null]);
+            } elseif ($reemplazoSiNotNull !== null && $reemplazoSiNotNull !== $id) {
+                DB::table($ref->tabla)->where($ref->columna, $id)->update([$ref->columna => $reemplazoSiNotNull]);
             }
         }
     }

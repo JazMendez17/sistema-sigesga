@@ -224,7 +224,7 @@ class PerfilController extends Controller
         if ($cliente->direccion) {
             $cliente->direccion->update($payload);
         } else {
-            $direccion = \App\Models\Direccione::create($payload);
+            $direccion = \App\Models\Direccion::create($payload);
             $cliente->update(['direccion_id' => $direccion->id]);
         }
 
