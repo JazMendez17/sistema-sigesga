@@ -25,9 +25,33 @@ function getLabel() {
   return 'Correcto'
 }
 
+const ETIQUETAS_LIMPIAS = {
+  inicio_servicio: 'En camino',
+  en_sitio_origen: 'En origen',
+  salida_destino: 'En tránsito al destino',
+  en_destino: 'En destino',
+  solicitud_cancelacion: 'Solicitud de cancelación',
+  cliente_cancela: 'Cliente cancela',
+  operador_siniestro: 'Siniestro del operador',
+  falla_mecanica: 'Falla mecánica',
+  unidad_ponchada: 'Unidad ponchada',
+  no_requerido: 'No requerido',
+  persona_fisica: 'Persona física',
+  persona_moral: 'Persona moral',
+}
+
+function limpiarTexto(texto) {
+  if (!texto) return ''
+  let limpio = String(texto)
+  for (const [clave, valor] of Object.entries(ETIQUETAS_LIMPIAS)) {
+    limpio = limpio.replace(new RegExp(`\\b${clave}\\b`, 'gi'), valor)
+  }
+  return limpio.replace(/(?<![\w@/.:-])\b([a-zA-Z]+(?:_[a-zA-Z]+)+)\b(?![\w@/.:-])/g, (m) => m.replace(/_/g, ' '))
+}
+
 function show(msg, t, duration) {
   if (timer) clearTimeout(timer)
-  message.value = msg
+  message.value = limpiarTexto(msg)
   type.value = t || 'success'
   visible.value = true
   timer = setTimeout(() => { visible.value = false }, duration || 4000)
@@ -36,7 +60,7 @@ function show(msg, t, duration) {
 function showErrors(errors, duration) {
   if (!errors || errors.length === 0) return
   if (timer) clearTimeout(timer)
-  errorsList.value = errors
+  errorsList.value = errors.map((e) => limpiarTexto(e))
   message.value = ''
   type.value = 'error'
   visible.value = true

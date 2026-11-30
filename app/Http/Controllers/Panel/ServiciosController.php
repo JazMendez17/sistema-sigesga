@@ -399,7 +399,17 @@ class ServiciosController extends Controller
             $servicio->update($data);
         });
 
-        return back()->with('success', "Servicio actualizado a: {$nuevoEstado}");
+        $etiquetasEstado = [
+            'asignado' => 'Asignado',
+            'inicio_servicio' => 'En camino',
+            'en_sitio_origen' => 'En origen',
+            'salida_destino' => 'En tránsito al destino',
+            'en_destino' => 'En destino',
+            'finalizado' => 'Finalizado',
+        ];
+        $etiquetaEstado = $etiquetasEstado[$nuevoEstado] ?? ucfirst(str_replace('_', ' ', $nuevoEstado));
+
+        return back()->with('success', "Servicio actualizado a: {$etiquetaEstado}");
     }
 
     public function solicitarCancelacion(Request $request, $id)

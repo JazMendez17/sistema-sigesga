@@ -65,6 +65,28 @@ function getBadgeVariant(estado) {
   if (estado === 'fallido') return 'danger'
   return 'success'
 }
+
+const ETIQUETAS_NOTIF = {
+  inicio_servicio: 'En camino',
+  en_sitio_origen: 'En origen',
+  salida_destino: 'En tránsito al destino',
+  en_destino: 'En destino',
+  solicitud_cancelacion: 'Solicitud de cancelación',
+  cliente_cancela: 'Cliente cancela',
+  operador_siniestro: 'Siniestro del operador',
+  falla_mecanica: 'Falla mecánica',
+  unidad_ponchada: 'Unidad ponchada',
+  no_requerido: 'No requerido',
+}
+
+function limpiarMensaje(texto) {
+  if (!texto) return ''
+  let limpio = String(texto)
+  for (const [clave, valor] of Object.entries(ETIQUETAS_NOTIF)) {
+    limpio = limpio.replace(new RegExp(`\\b${clave}\\b`, 'gi'), valor)
+  }
+  return limpio.replace(/(?<![\w@/.:-])\b([a-zA-Z]+(?:_[a-zA-Z]+)+)\b(?![\w@/.:-])/g, (m) => m.replace(/_/g, ' '))
+}
 </script>
 
 <template>
@@ -118,7 +140,7 @@ function getBadgeVariant(estado) {
             </div>
             <div class="flex-1 min-w-0">
               <div class="flex items-start justify-between gap-2">
-                <p class="text-sm font-medium text-gray-800">{{ n.mensaje }}</p>
+                <p class="text-sm font-medium text-gray-800">{{ limpiarMensaje(n.mensaje) }}</p>
                 <Badge :variant="getBadgeVariant(n.estado)">{{ n.estado === 'leido' ? 'Leída' : $etiqueta(n.estado) }}</Badge>
               </div>
               <div class="flex items-center gap-3 mt-1.5">
