@@ -122,6 +122,7 @@ class ServicioObserver
         $destino = $cotizacion?->destino_direccion ?: 'Sin dirección de destino';
         $distancia = $cotizacion?->distancia_km ? number_format((float) $cotizacion->distancia_km, 1) . ' km' : null;
         $tiempo = $cotizacion?->tiempo_estimado_minutos ? $cotizacion->tiempo_estimado_minutos . ' min' : null;
+        $etiquetaPeajes = WhatsAppService::etiquetaPeajesRuta($cotizacion);
         $urlMapa = WhatsAppService::construirUrlRutaGoogleMaps($cotizacion);
         $urlPanel = url('/panel/servicios/' . $servicio->id);
 
@@ -131,6 +132,7 @@ class ServicioObserver
             "Cliente: {$clienteNombre}" . ($clienteTel ? " ({$clienteTel})" : ''),
             "Origen: {$origen}",
             "Destino: {$destino}",
+            "Tipo de ruta: {$etiquetaPeajes}",
         ];
 
         if ($distancia || $tiempo) {

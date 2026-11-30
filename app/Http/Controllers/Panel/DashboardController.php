@@ -310,21 +310,9 @@ class DashboardController extends Controller
                     ->orderBy('created_at')
                     ->first();
 
-                $mapsUrl = null;
-                if ($siguiente?->cotizacion) {
-                    $cot = $siguiente->cotizacion;
-                    $origenParam = ($cot->origen_lat && $cot->origen_lng)
-                        ? "{$cot->origen_lat},{$cot->origen_lng}"
-                        : ($cot->origen_direccion ?? '');
-                    $destinoParam = ($cot->destino_lat && $cot->destino_lng)
-                        ? "{$cot->destino_lat},{$cot->destino_lng}"
-                        : ($cot->destino_direccion ?? '');
-                    if ($origenParam !== '' && $destinoParam !== '') {
-                        $mapsUrl = 'https://www.google.com/maps/dir/?api=1&origin=' . urlencode($origenParam) . '&destination=' . urlencode($destinoParam) . '&travelmode=driving';
-                    } elseif ($destinoParam !== '') {
-                        $mapsUrl = 'https://www.google.com/maps/search/?api=1&query=' . urlencode($destinoParam);
-                    }
-                }
+                $mapsUrl = $siguiente?->cotizacion
+                    ? \App\Services\WhatsAppService::construirUrlRutaGoogleMaps($siguiente->cotizacion)
+                    : null;
 
                 $data['siguienteServicio'] = $siguiente ? [
                     'id' => $siguiente->id,

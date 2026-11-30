@@ -69,6 +69,8 @@ class StoreCotizacionRequest extends FormRequest
             'origen_lng' => 'nullable|numeric|between:-180,180',
             'destino_lat' => 'nullable|numeric|between:-90,90',
             'destino_lng' => 'nullable|numeric|between:-180,180',
+            'ruta_polyline' => 'nullable|string|max:65000',
+            'tiempo_estimado_minutos' => 'nullable|integer|min:0',
         ];
     }
 

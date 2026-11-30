@@ -249,7 +249,7 @@ class WhatsAppService
         return $this->enviarTextoDetallado($empresaId, $telefonoDestino, $mensaje, false);
     }
 
-    /** Construye el enlace directo de Google Maps con la ruta exacta seleccionada en la cotización. */
+    /** Construye el enlace directo de Google Maps con la ruta exacta seleccionada en la cotización (waypoints + con/sin peajes). */
     public static function construirUrlRutaGoogleMaps(?Cotizacione $cotizacion): ?string
     {
         if (!$cotizacion) {
@@ -271,12 +271,52 @@ class WhatsAppService
             return null;
         }
 
-        return 'https://www.google.com/maps/dir/?' . http_build_query([
+        $params = [
             'api' => '1',
             'origin' => $origen,
             'destination' => $destino,
             'travelmode' => 'driving',
-        ]);
+        ];
+
+        // Incluir hasta 3 puntos intermedios (waypoints) del polyline elegido para forzar exactamente la misma carretera/ruta
+        if (!empty($cotizacion->ruta_polyline)) {
+            $puntos = GoogleMapsService::decodificarPolyline((string) $cotizacion->ruta_polyline);
+            $total = count($puntos);
+            if ($total >= 6) {
+                $indices = array_unique([
+                    (int) floor($total * 0.25),
+                    (int) floor($total * 0.50),
+                    (int) floor($total * 0.75),
+                ]);
+                $waypoints = [];
+                foreach ($indices as $idx) {
+                    if (isset($puntos[$idx]['lat'], $puntos[$idx]['lng'])) {
+                        $waypoints[] = round((float) $puntos[$idx]['lat'], 5) . ',' . round((float) $puntos[$idx]['lng'], 5);
+                    }
+                }
+                if ($waypoints !== []) {
+                    $params['waypoints'] = implode('|', $waypoints);
+                }
+            }
+        }
+
+        // Si la ruta elegida no tiene peajes, preconfigurar Google Maps evitando casetas
+        if ((float) ($cotizacion->costo_aprox_casetas ?? 0) <= 0.0) {
+            $params['avoid'] = 'tolls';
+        }
+
+        return 'https://www.google.com/maps/dir/?' . http_build_query($params);
+    }
+
+    /** Etiqueta legible de si la ruta seleccionada es con peajes o libre. */
+    public static function etiquetaPeajesRuta(?Cotizacione $cotizacion): string
+    {
+        $casetas = (float) ($cotizacion?->costo_aprox_casetas ?? 0);
+        if ($casetas > 0) {
+            return 'Con peajes ($' . number_format($casetas, 2) . ' aprox.)';
+        }
+
+        return 'Sin peajes (Ruta libre)';
     }
 
     /** Obtiene el mejor número telefónico disponible para un usuario (perfil, empleado o cliente). */

@@ -119,10 +119,12 @@ function direccionEsValida(direccion) {
 // distancia (alimenta el cálculo por km) y coordenadas (se guardan en la cotización).
 function aplicarRuta(r) {
   form.distancia_km = r.distancia_km
-  form.origen_lat = r.origen_lat ?? null
-  form.origen_lng = r.origen_lng ?? null
-  form.destino_lat = r.destino_lat ?? null
-  form.destino_lng = r.destino_lng ?? null
+  form.origen_lat = r.origen_lat ?? form.origen_lat ?? null
+  form.origen_lng = r.origen_lng ?? form.origen_lng ?? null
+  form.destino_lat = r.destino_lat ?? form.destino_lat ?? null
+  form.destino_lng = r.destino_lng ?? form.destino_lng ?? null
+  form.ruta_polyline = r.polyline ?? null
+  form.tiempo_estimado_minutos = r.duracion_segundos ? Math.max(1, Math.round(r.duracion_segundos / 60)) : null
   casetasPeaje.value = r.costo_peaje || 0
   monedaCasetas.value = r.moneda_peaje || 'MXN'
   calcularTotal()
@@ -207,6 +209,8 @@ const form = useForm({
   origen_lng: cotInicial?.origen_lng ?? null,
   destino_lat: cotInicial?.destino_lat ?? null,
   destino_lng: cotInicial?.destino_lng ?? null,
+  ruta_polyline: cotInicial?.ruta_polyline ?? null,
+  tiempo_estimado_minutos: cotInicial?.tiempo_estimado_minutos ?? null,
   distancia_km: cotInicial?.distancia_km ?? '',
   costo_total: cotInicial?.costo_total ?? '',
   costo_banderazo: cotInicial?.costo_banderazo ?? '',

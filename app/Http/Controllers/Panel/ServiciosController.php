@@ -156,20 +156,8 @@ class ServiciosController extends Controller
         $bit = $servicio->bitacoraTiemposServicio;
 
         $cot = $servicio->cotizacion;
-        $mapsUrl = null;
-        if ($cot) {
-            $origenParam = ($cot->origen_lat && $cot->origen_lng)
-                ? "{$cot->origen_lat},{$cot->origen_lng}"
-                : ($cot->origen_direccion ?? '');
-            $destinoParam = ($cot->destino_lat && $cot->destino_lng)
-                ? "{$cot->destino_lat},{$cot->destino_lng}"
-                : ($cot->destino_direccion ?? '');
-            if ($origenParam !== '' && $destinoParam !== '') {
-                $mapsUrl = 'https://www.google.com/maps/dir/?api=1&origin=' . urlencode($origenParam) . '&destination=' . urlencode($destinoParam) . '&travelmode=driving';
-            } elseif ($destinoParam !== '') {
-                $mapsUrl = 'https://www.google.com/maps/search/?api=1&query=' . urlencode($destinoParam);
-            }
-        }
+        $mapsUrl = $cot ? \App\Services\WhatsAppService::construirUrlRutaGoogleMaps($cot) : null;
+        $rutaPeajesEtiqueta = $cot ? \App\Services\WhatsAppService::etiquetaPeajesRuta($cot) : null;
 
         return Inertia::render('Panel/Servicios/Show', [
             'servicio' => [
@@ -187,6 +175,7 @@ class ServiciosController extends Controller
                 'destino_lat' => $cot?->destino_lat !== null ? (float) $cot->destino_lat : null,
                 'destino_lng' => $cot?->destino_lng !== null ? (float) $cot->destino_lng : null,
                 'maps_url' => $mapsUrl,
+                'ruta_peajes_etiqueta' => $rutaPeajesEtiqueta,
                 'estatus' => $servicio->estado ?? 'asignado',
                 'observaciones' => $servicio->observaciones ?? '—',
                 'kms_salida' => $servicio->kms_salida,

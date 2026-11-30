@@ -66,7 +66,7 @@ class GoogleMapsService
             Log::warning('Google Routes avoidTolls falló, continuando con rutas principales', ['error' => $e->getMessage()]);
         }
 
-        $rutas = $this->normalizarRutas([$rutasConPeaje, $rutasLibres]);
+        $rutas = $this->normalizarRutas($rutasConPeaje, $rutasLibres);
 
         if ($rutas === []) {
             throw new RuntimeException('Google no devolvió rutas viables entre las direcciones indicadas.');
@@ -99,18 +99,45 @@ class GoogleMapsService
         return is_array($respuesta->json()) ? $respuesta->json() : [];
     }
 
-    private function normalizarRutas(array $respuestas): array
+    private function normalizarRutas(array $respuestasConPeaje, array $respuestasLibres): array
     {
-        $rutas = [];
+        $todas = [];
 
-        foreach ($respuestas as $respuesta) {
-            foreach (($respuesta['routes'] ?? []) as $ruta) {
-                $rutas[] = $this->normalizarRuta($ruta, count($rutas));
+        foreach (($respuestasConPeaje['routes'] ?? []) as $ruta) {
+            $todas[] = $this->normalizarRuta($ruta, count($todas), false);
+        }
+
+        foreach (($respuestasLibres['routes'] ?? []) as $ruta) {
+            $todas[] = $this->normalizarRuta($ruta, count($todas), true);
+        }
+
+        $unicas = collect($todas)
+            ->unique(fn ($ruta) => $ruta['polyline'] ?: $ruta['distancia_km'] . '|' . $ruta['costo_peaje'])
+            ->values();
+
+        // Seleccionar máximo 3 rutas: priorizar la principal, al menos 1 libre (sin peajes) si existe, y hasta 1 alternativa más
+        $seleccionadas = collect();
+
+        if ($unicas->isNotEmpty()) {
+            $seleccionadas->push($unicas->first());
+        }
+
+        $primeraLibre = $unicas->first(fn ($r) => !$r['incluye_peajes'] && !$seleccionadas->contains('polyline', $r['polyline']));
+        if ($primeraLibre) {
+            $seleccionadas->push($primeraLibre);
+        }
+
+        foreach ($unicas as $candidata) {
+            if ($seleccionadas->count() >= 3) {
+                break;
+            }
+            if (!$seleccionadas->contains('polyline', $candidata['polyline'])) {
+                $seleccionadas->push($candidata);
             }
         }
 
-        return collect($rutas)
-            ->unique(fn ($ruta) => $ruta['polyline'] ?: $ruta['distancia_km'] . '|' . $ruta['costo_peaje'])
+        return $seleccionadas
+            ->take(3)
             ->values()
             ->map(function (array $ruta, int $i): array {
                 $ruta['indice'] = $i;
@@ -120,21 +147,25 @@ class GoogleMapsService
             ->all();
     }
 
-    private function normalizarRuta(array $ruta, int $indice): array
+    private function normalizarRuta(array $ruta, int $indice, bool $esLibreForzada = false): array
     {
         $peajes = $this->resumirPeajes($ruta['travelAdvisory']['tollInfo']['estimatedPrice'] ?? []);
         $polyline = $ruta['polyline']['encodedPolyline'] ?? null;
         $duracionSegundos = $this->duracionASegundos($ruta['duration'] ?? '0s');
+        $incluyePeajes = !$esLibreForzada && ($peajes['total'] > 0);
+        $coordenadas = $polyline ? self::decodificarPolyline($polyline) : [];
 
         return [
             'indice' => $indice,
             'distancia_km' => round(($ruta['distanceMeters'] ?? 0) / 1000, 2),
             'duracion_texto' => $this->formatearDuracion($duracionSegundos),
             'duracion_segundos' => $duracionSegundos,
-            'coordenadas' => $polyline ? $this->decodificarPolyline($polyline) : [],
+            'coordenadas' => $coordenadas,
             'polyline' => $polyline,
-            'costo_peaje' => $peajes['total'],
+            'costo_peaje' => $esLibreForzada ? 0.0 : $peajes['total'],
             'moneda_peaje' => $peajes['moneda'],
+            'incluye_peajes' => $incluyePeajes,
+            'etiqueta_peaje' => $incluyePeajes ? 'Con peajes' : 'Sin peajes (Libre)',
         ];
     }
 
@@ -184,7 +215,7 @@ class GoogleMapsService
         return $minutos > 0 ? "{$minutos} min" : "{$segundos} s";
     }
 
-    private function decodificarPolyline(string $polyline): array
+    public static function decodificarPolyline(string $polyline): array
     {
         $puntos = [];
         $indice = 0;

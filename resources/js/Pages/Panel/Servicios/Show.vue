@@ -213,6 +213,16 @@ const botonFlujo = {
             <div><p class="text-xs text-gray-500 uppercase">Estatus</p><Badge :variant="finalizado && servicio?.estatus!=='cancelado' ? 'success' : servicio?.estatus==='cancelado' ? 'danger' : 'warning'">{{ $etiqueta(servicio?.estatus) }}</Badge></div>
             <div class="col-span-2"><p class="text-xs text-gray-500 uppercase">Origen</p><p class="text-gray-800 font-medium">{{ servicio?.origen || '—' }}</p></div>
             <div class="col-span-2"><p class="text-xs text-gray-500 uppercase">Destino</p><p class="text-gray-800 font-medium">{{ servicio?.destino || '—' }}</p></div>
+            <div v-if="servicio?.ruta_peajes_etiqueta" class="col-span-2 flex flex-wrap items-center justify-between gap-2 rounded-2xl bg-white/70 px-3.5 py-2.5 border border-gray-200/70">
+              <div>
+                <p class="text-[11px] text-gray-500 uppercase font-semibold">Ruta configurada en cotización</p>
+                <p class="text-sm font-bold text-gray-800">{{ servicio.ruta_peajes_etiqueta }}</p>
+              </div>
+              <a v-if="servicio?.maps_url" :href="servicio.maps_url" target="_blank" rel="noopener noreferrer"
+                class="rounded-xl bg-[var(--color-primary)] px-3.5 py-1.5 text-xs font-semibold text-white shadow hover:opacity-90">
+                📍 Abrir ruta exacta en Maps
+              </a>
+            </div>
             <div class="col-span-2"><p class="text-xs text-gray-500 uppercase">Observaciones</p><p class="text-gray-600">{{ servicio?.observaciones || '—' }}</p></div>
           </div>
 

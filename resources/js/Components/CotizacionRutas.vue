@@ -178,16 +178,27 @@ function seleccionar(indice) {
   })
 
   const r = rutas.value[indice]
+  const coords = Array.isArray(r.coordenadas) ? r.coordenadas : []
+  const inicio = coords.length > 0 ? coords[0] : null
+  const fin = coords.length > 1 ? coords[coords.length - 1] : null
+
   emit('seleccionada', {
     distancia_km: r.distancia_km,
     duracion_texto: r.duracion_texto,
+    duracion_segundos: r.duracion_segundos || 0,
     costo_peaje: r.costo_peaje,
     moneda_peaje: r.moneda_peaje,
+    incluye_peajes: Boolean(r.incluye_peajes),
+    polyline: r.polyline || null,
+    origen_lat: inicio?.lat ?? null,
+    origen_lng: inicio?.lng ?? null,
+    destino_lat: fin?.lat ?? null,
+    destino_lng: fin?.lng ?? null,
   })
 }
 
 function formatearPeaje(ruta) {
-  if (!ruta.costo_peaje || ruta.costo_peaje <= 0) return 'Sin casetas estimadas'
+  if (!ruta.costo_peaje || ruta.costo_peaje <= 0) return 'Sin peajes (Ruta libre)'
   return new Intl.NumberFormat('es-MX', { style: 'currency', currency: ruta.moneda_peaje || 'MXN' }).format(ruta.costo_peaje)
 }
 
