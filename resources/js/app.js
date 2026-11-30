@@ -10,6 +10,7 @@ import { etiqueta } from './Utils/labels';
 import CookieConsent from './Components/CookieConsent.vue';
 
 const appName = import.meta.env.VITE_APP_NAME || 'SIGESGA';
+const esAppApk = typeof navigator !== 'undefined' && /SIGESGA-APK/i.test(navigator.userAgent || '');
 
 createInertiaApp({
     title: (title) => `${title} - ${appName}`,
@@ -32,8 +33,10 @@ createInertiaApp({
 
         app.mount(el);
     },
-    progress: {
-        color: '#4F46E5',
-        delay: 0,
-    },
+    progress: esAppApk
+        ? false
+        : {
+            color: '#4F46E5',
+            delay: 0,
+        },
 });
