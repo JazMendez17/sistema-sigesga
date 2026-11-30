@@ -10,6 +10,9 @@ import android.content.ActivityNotFoundException;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.graphics.Color;
+import android.location.Location;
+import android.location.LocationListener;
+import android.location.LocationManager;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
@@ -50,6 +53,16 @@ public class MainActivity extends Activity {
     private ValueCallback<Uri[]> uploadCallback;
     private String pendingGeoOrigin;
     private GeolocationPermissions.Callback pendingGeoCallback;
+    private LocationManager locationManager;
+    private Location ultimaUbicacion;
+    private final LocationListener locationListener = new LocationListener() {
+        @Override
+        public void onLocationChanged(Location location) {
+            if (location != null) {
+                actualizarMejorUbicacion(location);
+            }
+        }
+    };
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -57,6 +70,8 @@ public class MainActivity extends Activity {
 
         crearCanalNotificaciones();
         solicitarPermisosIniciales();
+        locationManager = (LocationManager) getSystemService(LOCATION_SERVICE);
+        iniciarEscuchaUbicacion();
 
         FrameLayout root = new FrameLayout(this);
         root.setBackgroundColor(Color.parseColor("#EEF2F7"));
@@ -301,6 +316,17 @@ public class MainActivity extends Activity {
 
     public class SigesgaNativeBridge {
         @JavascriptInterface
+        public String obtenerUbicacion() {
+            Location loc = obtenerMejorUbicacionDisponible();
+            if (loc == null) {
+                return "";
+            }
+            return "{\"lat\":" + loc.getLatitude()
+                    + ",\"lng\":" + loc.getLongitude()
+                    + ",\"accuracy\":" + loc.getAccuracy() + "}";
+        }
+
+        @JavascriptInterface
         public void mostrarNotificacion(String titulo, String mensaje, String urlDestino) {
             runOnUiThread(() -> enviarNotificacionNativa(titulo, mensaje, urlDestino));
         }
@@ -356,9 +382,88 @@ public class MainActivity extends Activity {
         return true;
     }
 
+    private boolean tienePermisoUbicacion() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) {
+            return true;
+        }
+        return checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
+                || checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED;
+    }
+
+    private void actualizarMejorUbicacion(Location nueva) {
+        if (nueva == null) return;
+        if (ultimaUbicacion == null) {
+            ultimaUbicacion = nueva;
+            return;
+        }
+        long diffTiempo = nueva.getTime() - ultimaUbicacion.getTime();
+        if (diffTiempo > 15000 || nueva.getAccuracy() <= ultimaUbicacion.getAccuracy() + 20f) {
+            ultimaUbicacion = nueva;
+        }
+    }
+
+    @SuppressWarnings("MissingPermission")
+    private void iniciarEscuchaUbicacion() {
+        if (locationManager == null || !tienePermisoUbicacion()) {
+            return;
+        }
+        try {
+            for (String provider : locationManager.getProviders(true)) {
+                Location last = locationManager.getLastKnownLocation(provider);
+                if (last != null) {
+                    actualizarMejorUbicacion(last);
+                }
+            }
+            if (locationManager.isProviderEnabled(LocationManager.GPS_PROVIDER)) {
+                locationManager.requestLocationUpdates(LocationManager.GPS_PROVIDER, 8000L, 3f, locationListener);
+            }
+            if (locationManager.isProviderEnabled(LocationManager.NETWORK_PROVIDER)) {
+                locationManager.requestLocationUpdates(LocationManager.NETWORK_PROVIDER, 8000L, 5f, locationListener);
+            }
+        } catch (Exception ignored) {
+            // Si algún proveedor no está disponible, se usa el fallback del WebView
+        }
+    }
+
+    @SuppressWarnings("MissingPermission")
+    private Location obtenerMejorUbicacionDisponible() {
+        if (locationManager != null && tienePermisoUbicacion()) {
+            try {
+                for (String provider : locationManager.getProviders(true)) {
+                    Location last = locationManager.getLastKnownLocation(provider);
+                    if (last != null) {
+                        actualizarMejorUbicacion(last);
+                    }
+                }
+            } catch (Exception ignored) {
+            }
+        }
+        return ultimaUbicacion;
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        iniciarEscuchaUbicacion();
+    }
+
+    @Override
+    protected void onPause() {
+        super.onPause();
+        if (locationManager != null) {
+            try {
+                locationManager.removeUpdates(locationListener);
+            } catch (Exception ignored) {
+            }
+        }
+    }
+
     @Override
     public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        if (tienePermisoUbicacion()) {
+            iniciarEscuchaUbicacion();
+        }
         if (requestCode == LOCATION_PERMISSION_REQUEST_CODE && pendingGeoCallback != null) {
             boolean granted = grantResults.length > 0 && grantResults[0] == PackageManager.PERMISSION_GRANTED;
             pendingGeoCallback.invoke(pendingGeoOrigin, granted, false);

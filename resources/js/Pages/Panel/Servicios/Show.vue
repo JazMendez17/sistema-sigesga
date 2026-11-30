@@ -46,24 +46,53 @@ function calcularDistanciaMetros(lat1, lng1, lat2, lng2) {
 
 function obtenerPosicionOperador() {
   return new Promise((resolve, reject) => {
+    // 1. Si estamos en la APK nativa de Android, usar LocationManager nativo (instantáneo en interiores y exteriores)
+    if (typeof window !== 'undefined' && typeof window.SigesgaNative?.obtenerUbicacion === 'function') {
+      try {
+        const raw = window.SigesgaNative.obtenerUbicacion()
+        if (raw) {
+          const parsed = JSON.parse(raw)
+          if (typeof parsed?.lat === 'number' && typeof parsed?.lng === 'number') {
+            resolve({
+              lat: parsed.lat,
+              lng: parsed.lng,
+              accuracy: Number(parsed.accuracy || 0),
+            })
+            return
+          }
+        }
+      } catch {
+        // continuar al fallback de geolocation del navegador
+      }
+    }
+
     if (!navigator.geolocation) {
       reject(new Error('Tu dispositivo no soporta geolocalización GPS.'))
       return
     }
+
+    const resolverPos = (pos) => resolve({
+      lat: pos.coords.latitude,
+      lng: pos.coords.longitude,
+      accuracy: Number(pos.coords.accuracy || 0),
+    })
+
+    // 2. Primer intento: alta precisión con caché reciente de 15s
     navigator.geolocation.getCurrentPosition(
-      (pos) => resolve({
-        lat: pos.coords.latitude,
-        lng: pos.coords.longitude,
-        accuracy: Number(pos.coords.accuracy || 0),
-      }),
+      resolverPos,
       (err) => {
         if (err?.code === 1) {
           reject(new Error('Permiso de GPS denegado. Activa tu ubicación para confirmar tu llegada.'))
-        } else {
-          reject(new Error('No se pudo obtener tu ubicación GPS. Intenta nuevamente en un área abierta.'))
+          return
         }
+        // 3. Reintento automático con red/Wi-Fi (para interiores donde el satélite tarda)
+        navigator.geolocation.getCurrentPosition(
+          resolverPos,
+          () => reject(new Error('No se pudo obtener tu ubicación GPS. Verifica que el GPS del teléfono esté encendido e intenta de nuevo.')),
+          { enableHighAccuracy: false, timeout: 10000, maximumAge: 60000 }
+        )
       },
-      { enableHighAccuracy: true, timeout: 12000, maximumAge: 0 }
+      { enableHighAccuracy: true, timeout: 8000, maximumAge: 15000 }
     )
   })
 }
