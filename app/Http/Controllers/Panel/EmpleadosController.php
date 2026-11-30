@@ -226,19 +226,42 @@ class EmpleadosController extends Controller
 
                 if ($operador) {
                     Unidade::where('operador_asignado_id', $operador->id)->update(['operador_asignado_id' => null]);
+                    if (\Illuminate\Support\Facades\Schema::hasTable('control_nomina')) {
+                        DB::table('control_nomina')->where('operador_id', $operador->id)->delete();
+                    }
                     Auditoria::registrar($operador);
                     $operador->delete();
                 }
 
                 if ($usuario && $usuario->id !== Auth::id()) {
                     \App\Models\Notificacione::where('usuario_id', $usuario->id)->delete();
+                    Usuario::where('desbloqueada_por', $usuario->id)->update(['desbloqueada_por' => null]);
+                    \App\Models\Cliente::where('usuario_id', $usuario->id)->update(['usuario_id' => null]);
+                    \App\Models\Cotizacione::where('usuario_creador_id', $usuario->id)->update(['usuario_creador_id' => null]);
+                    \App\Models\AutorizacionesCancelacione::where('usuario_solicitante_id', $usuario->id)->update(['usuario_solicitante_id' => null]);
+                    \App\Models\AutorizacionesCancelacione::where('usuario_resolutor_id', $usuario->id)->update(['usuario_resolutor_id' => null]);
+                    if (\Illuminate\Support\Facades\Schema::hasTable('pagos_cotizacion')) {
+                        DB::table('pagos_cotizacion')->where('usuario_id', $usuario->id)->update(['usuario_id' => null]);
+                    }
+                    if (\Illuminate\Support\Facades\Schema::hasTable('sessions')) {
+                        DB::table('sessions')->where('user_id', $usuario->id)->delete();
+                    }
                     Auditoria::registrar($usuario);
                     $usuario->delete();
                 }
 
+                Usuario::where('empleado_id', $empleado->id)->update(['empleado_id' => null]);
                 Auditoria::registrar($empleado);
                 $empleado->delete();
-                $direccion?->delete();
+
+                if ($direccion) {
+                    $enUso = Empleado::where('direccion_id', $direccion->id)->exists()
+                        || \App\Models\Cliente::where('direccion_id', $direccion->id)->exists()
+                        || Oficina::where('direccion_id', $direccion->id)->exists();
+                    if (!$enUso) {
+                        $direccion->delete();
+                    }
+                }
             });
         } catch (\Illuminate\Database\QueryException $e) {
             \Illuminate\Support\Facades\Log::warning('No se pudo eliminar empleado por restricción de BD', [
@@ -246,7 +269,7 @@ class EmpleadosController extends Controller
                 'error' => $e->getMessage(),
             ]);
 
-            return back()->with('error', 'No se puede eliminar este empleado porque tiene registros o historial vinculados en el sistema. Puedes desactivarlo en su lugar.');
+            return back()->with('error', 'No se pudo eliminar físicamente este empleado por una relación activa en base de datos. Revisa si tiene servicios u operaciones pendientes.');
         }
 
         return redirect()->route('panel.empleados.index')
