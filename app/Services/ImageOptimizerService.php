@@ -50,6 +50,9 @@ class ImageOptimizerService
                 imagecopyresampled($resized, $src, 0, 0, 0, 0, $newWidth, $newHeight, $width, $height);
                 $canvas = $resized;
             } else {
+                if (function_exists('imageistruecolor') && !imageistruecolor($canvas) && function_exists('imagepalettetotruecolor')) {
+                    imagepalettetotruecolor($canvas);
+                }
                 imagealphablending($canvas, false);
                 imagesavealpha($canvas, true);
             }
@@ -59,7 +62,7 @@ class ImageOptimizerService
 
             if (function_exists('imagewebp')) {
                 ob_start();
-                $ok = imagewebp($canvas, null, $quality);
+                $ok = @imagewebp($canvas, null, $quality);
                 $data = ob_get_clean();
                 if ($ok && is_string($data) && strlen($data) > 0) {
                     $binary = $data;
@@ -71,10 +74,10 @@ class ImageOptimizerService
                 $mime = strtolower((string) $file->getMimeType());
                 ob_start();
                 if (str_contains($mime, 'png')) {
-                    $ok = imagepng($canvas, null, 9);
+                    $ok = @imagepng($canvas, null, 9);
                     $extension = 'png';
                 } else {
-                    $ok = imagejpeg($canvas, null, $quality);
+                    $ok = @imagejpeg($canvas, null, $quality);
                     $extension = 'jpg';
                 }
                 $data = ob_get_clean();
@@ -98,6 +101,8 @@ class ImageOptimizerService
             Storage::disk('public')->put($path, $binary);
 
             return $path;
+        } catch (\Throwable) {
+            return $file->store($directory, 'public');
         } finally {
             imagedestroy($src);
         }
