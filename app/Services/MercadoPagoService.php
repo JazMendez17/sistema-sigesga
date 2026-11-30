@@ -220,12 +220,16 @@ class MercadoPagoService
                     : [];
                 $montoDistinto = isset($snapshotActivo['monto'])
                     && round((float) $snapshotActivo['monto'], 2) !== $monto;
+                $modoDistinto = isset($snapshotActivo['modo'])
+                    && (string) $snapshotActivo['modo'] !== (string) $config['modo'];
 
-                // Si el monto de la cotización cambió y el intento previo no tiene pago registrado, caducarlo para generar uno nuevo.
-                if ($montoDistinto && $intentoActivo->estado === 'pendiente' && empty($intentoActivo->mercadopago_payment_id)) {
+                // Si cambió el monto o el entorno (pruebas/producción) y el intento previo no tiene pago, caducarlo para generar uno nuevo.
+                if (($montoDistinto || $modoDistinto) && $intentoActivo->estado === 'pendiente' && empty($intentoActivo->mercadopago_payment_id)) {
                     $intentoActivo->update([
                         'estado' => 'error',
-                        'mensaje_error' => 'El monto de la cotización se actualizó antes de completar el pago.',
+                        'mensaje_error' => $modoDistinto
+                            ? 'El entorno de Mercado Pago cambió antes de completar el pago.'
+                            : 'El monto de la cotización se actualizó antes de completar el pago.',
                     ]);
                 } else {
                     $activoVigente = $intentoActivo->estado === 'creando'
