@@ -130,26 +130,47 @@ class LandingController extends Controller
             }
 
             if ($servicio) {
+                $fmtHora = fn ($v) => $v ? \Carbon\Carbon::parse($v)->format('d/m/Y H:i') : null;
                 // Solo exponer estado operativo (sin PII del cliente ni del operador)
                 $resultado = [
                     'folio' => 'SVC-' . str_pad((string) $servicio->id, 5, '0', STR_PAD_LEFT),
                     'cotizacion_folio' => $servicio->cotizacion?->folio,
                     'tipo_servicio' => $servicio->cotizacion?->tipoServicio?->nombre ?? 'Asistencia vial',
                     'estado' => $servicio->estado,
+                    'estatus' => $servicio->estado,
                     'fecha' => $servicio->created_at?->format('d/m/Y H:i'),
                     'bitacora' => $servicio->bitacoraTiemposServicio ? [
-                        'asignado' => $servicio->bitacoraTiemposServicio->hora_asignado,
-                        'inicio' => $servicio->bitacoraTiemposServicio->hora_inicio_servicio,
-                        'en_sitio' => $servicio->bitacoraTiemposServicio->hora_en_sitio_origen,
-                        'en_destino' => $servicio->bitacoraTiemposServicio->hora_en_destino,
-                        'finalizado' => $servicio->bitacoraTiemposServicio->hora_finalizado,
+                        'asignado' => $fmtHora($servicio->bitacoraTiemposServicio->hora_asignado),
+                        'inicio' => $fmtHora($servicio->bitacoraTiemposServicio->hora_inicio_servicio),
+                        'en_sitio' => $fmtHora($servicio->bitacoraTiemposServicio->hora_en_sitio_origen),
+                        'llegada_origen' => $fmtHora($servicio->bitacoraTiemposServicio->hora_en_sitio_origen),
+                        'en_destino' => $fmtHora($servicio->bitacoraTiemposServicio->hora_en_destino),
+                        'finalizado' => $fmtHora($servicio->bitacoraTiemposServicio->hora_finalizado),
                     ] : null,
                 ];
+            } else {
+                $cotizacion = \App\Models\Cotizacione::with('tipoServicio')
+                    ->where('folio', $folio)
+                    ->first();
+
+                if ($cotizacion) {
+                    $resultado = [
+                        'folio' => $cotizacion->folio,
+                        'cotizacion_folio' => $cotizacion->folio,
+                        'tipo_servicio' => $cotizacion->tipoServicio?->nombre ?? 'Asistencia vial',
+                        'estado' => $cotizacion->estatus ?? 'pendiente',
+                        'estatus' => $cotizacion->estatus ?? 'pendiente',
+                        'fecha' => $cotizacion->created_at?->format('d/m/Y H:i'),
+                        'bitacora' => null,
+                    ];
+                }
             }
         }
 
         return Inertia::render('Landing/RastrearServicio', [
+            'folio' => $folio,
             'folioBuscado' => $folio,
+            'buscado' => $folio !== '',
             'resultado' => $resultado,
         ]);
     }
