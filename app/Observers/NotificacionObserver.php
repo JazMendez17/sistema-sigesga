@@ -6,6 +6,7 @@ namespace App\Observers;
 
 use App\Models\Notificacione;
 use App\Services\WhatsAppService;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
 
 class NotificacionObserver
@@ -33,6 +34,13 @@ class NotificacionObserver
         $whatsApp = app(WhatsAppService::class);
         $telefono = $whatsApp->telefonoDeUsuario($usuario);
         if ($telefono === null) {
+            return;
+        }
+
+        // Evita duplicados si dos cuentas (ej. Super Admin y Admin) comparten el mismo número de WhatsApp
+        $telNormalizado = preg_replace('/\D/', '', $telefono) ?: $telefono;
+        $dedupKey = 'wa_dedup:' . $notificacion->empresa_id . ':' . $telNormalizado . ':' . md5(trim((string) $notificacion->mensaje));
+        if (!Cache::add($dedupKey, true, 30)) {
             return;
         }
 
