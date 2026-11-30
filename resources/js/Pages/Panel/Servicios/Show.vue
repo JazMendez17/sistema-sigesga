@@ -172,8 +172,8 @@ const botonFlujo = {
       </div>
         <Badge :variant="finalizado && servicio?.estatus!=='cancelado' ? 'success' : servicio?.estatus==='cancelado' ? 'danger' : 'warning'">{{ $etiqueta(servicio?.estatus) }}</Badge>
       <!-- Stepped Progress Bar -->
-      <div class="rounded-3xl bg-[#EEF2F7] p-6 shadow-[8px_8px_16px_#d0d5da,-8px_-8px_16px_#ffffff]">
-        <div class="flex items-center justify-between">
+      <div class="rounded-3xl bg-[#EEF2F7] p-4 sm:p-6 shadow-[8px_8px_16px_#d0d5da,-8px_-8px_16px_#ffffff] overflow-x-auto">
+        <div class="flex items-center justify-between min-w-[460px]">
           <template v-for="(p, i) in pasos" :key="p.key">
             <div class="flex flex-col items-center gap-1 flex-1">
               <div class="w-10 h-10 rounded-full flex items-center justify-center text-lg transition-all duration-300"
@@ -208,7 +208,7 @@ const botonFlujo = {
               <span class="text-base leading-none">⚠️</span>
               <span>{{ alertaDistancia }}</span>
             </div>
-            <div v-if="esOperador && esActivo" class="flex flex-wrap items-center justify-between gap-2 rounded-2xl bg-indigo-50/80 border border-indigo-100 px-3.5 py-2.5 text-xs text-indigo-800">
+            <div v-if="esOperador && esActivo && servicio?.estatus !== 'asignado'" class="flex flex-wrap items-center justify-between gap-2 rounded-2xl bg-indigo-50/80 border border-indigo-100 px-3.5 py-2.5 text-xs text-indigo-800">
               <span>📍 Verificación GPS activa: al marcar llegada o finalización debes estar a máximo {{ RADIO_MAXIMO_METROS }} metros del punto del cliente.</span>
               <a v-if="servicio?.maps_url" :href="servicio.maps_url" target="_blank" rel="noopener noreferrer" class="font-bold underline hover:text-indigo-950 shrink-0">
                 Abrir ruta en Maps

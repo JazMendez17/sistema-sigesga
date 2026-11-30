@@ -31,9 +31,9 @@ function regresar() {
     <Navbar />
     <Toast />
 
-    <main class="min-h-screen pt-16">
-      <div class="p-4 sm:p-6 lg:p-8">
-        <div class="page-container mx-auto w-full" style="max-width: 1120px;">
+    <main class="min-h-screen pt-16 overflow-x-hidden">
+      <div class="p-3 sm:p-5 lg:p-6">
+        <div class="page-container mx-auto w-full max-w-6xl min-w-0">
           <div v-if="mostrarRegresar" class="mb-4 flex items-center">
             <button
               type="button"
