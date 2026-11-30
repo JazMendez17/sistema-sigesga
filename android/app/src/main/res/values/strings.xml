@@ -1,0 +1,5 @@
+<resources>
+    <string name="app_name">SIGESGA</string>
+    <string name="file_picker_unavailable">No se pudo abrir el selector de archivos.</string>
+    <string name="link_unavailable">No hay una aplicación disponible para abrir este enlace.</string>
+</resources>
