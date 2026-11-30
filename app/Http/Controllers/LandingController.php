@@ -68,30 +68,75 @@ class LandingController extends Controller
 
     public function solicitar()
     {
-        return Inertia::render('Landing/SolicitarServicio');
+        $empresa = Empresa::first();
+        $tiposServicio = $empresa
+            ? \App\Models\CatalogoServicio::where('empresa_id', $empresa->id)
+                ->where('activo', true)
+                ->orderBy('nombre')
+                ->pluck('nombre')
+                ->values()
+            : collect();
+
+        return Inertia::render('Landing/SolicitarServicio', [
+            'tiposServicio' => $tiposServicio,
+            'empresaContacto' => [
+                'nombre' => $empresa?->nombre ?? 'SIGESGA',
+                'telefono' => $empresa?->telefono ?? null,
+                'email' => $empresa?->email_contacto ?? null,
+            ],
+        ]);
     }
 
     public function solicitarStore(Request $request)
     {
         $validated = $request->validate([
-            'nombre' => 'nullable|string|max:150',
-            'telefono' => 'nullable|string|max:20',
+            'nombre' => 'required|string|max:150',
+            'telefono' => 'required|string|max:20',
             'email' => 'nullable|email|max:150',
-            'ubicacion' => 'required|string|max:255',
             'tipo_servicio' => 'required|string|max:255',
+            'urgencia' => 'nullable|string|max:60',
+            'vehiculo_marca_modelo' => 'required|string|max:150',
+            'vehiculo_anio_color' => 'nullable|string|max:80',
+            'vehiculo_placas' => 'nullable|string|max:30',
+            'condicion_vehiculo' => 'nullable|string|max:100',
+            'aseguradora' => 'nullable|string|max:120',
+            'ubicacion' => 'required|string|max:300',
+            'destino' => 'nullable|string|max:300',
             'descripcion' => 'nullable|string|max:1000',
+            'acepta_terminos' => 'accepted',
+        ], [
+            'nombre.required' => 'Ingresa tu nombre completo.',
+            'telefono.required' => 'Ingresa un teléfono o WhatsApp de contacto.',
+            'vehiculo_marca_modelo.required' => 'Indica la marca y modelo de tu vehículo.',
+            'ubicacion.required' => 'Indica la ubicación donde se encuentra el vehículo.',
+            'tipo_servicio.required' => 'Selecciona el tipo de servicio que necesitas.',
+            'acepta_terminos.accepted' => 'Debes aceptar el aviso de privacidad y los términos del servicio.',
         ]);
 
-        $resumen = "[SOLICITUD WEB]\n"
-            . "Servicio: {$validated['tipo_servicio']}\n"
-            . "Ubicación: {$validated['ubicacion']}"
-            . (!empty($validated['telefono']) ? "\nTeléfono: {$validated['telefono']}" : '')
-            . (!empty($validated['descripcion']) ? "\nDetalles: {$validated['descripcion']}" : '');
+        $lineas = [
+            '[SOLICITUD WEB DE SERVICIO]',
+            'Solicitante: ' . $validated['nombre'],
+            'Teléfono / WhatsApp: ' . $validated['telefono'],
+            'Servicio: ' . $validated['tipo_servicio'],
+            'Urgencia: ' . ($validated['urgencia'] ?? 'Inmediata'),
+            'Vehículo: ' . $validated['vehiculo_marca_modelo']
+                . (!empty($validated['vehiculo_anio_color']) ? ' (' . $validated['vehiculo_anio_color'] . ')' : '')
+                . (!empty($validated['vehiculo_placas']) ? ' · Placas: ' . strtoupper($validated['vehiculo_placas']) : ''),
+            'Condición: ' . ($validated['condicion_vehiculo'] ?? 'No especificada'),
+            'Aseguradora: ' . (!empty($validated['aseguradora']) ? $validated['aseguradora'] : 'Particular'),
+            'Origen: ' . $validated['ubicacion'],
+        ];
+        if (!empty($validated['destino'])) {
+            $lineas[] = 'Destino: ' . $validated['destino'];
+        }
+        if (!empty($validated['descripcion'])) {
+            $lineas[] = 'Detalles: ' . $validated['descripcion'];
+        }
 
         Contacto::create([
-            'nombre' => ($validated['nombre'] ?? null) ?: 'Solicitud desde Landing',
+            'nombre' => $validated['nombre'],
             'email' => ($validated['email'] ?? null) ?: 'solicitud@sigesga.com',
-            'mensaje' => $resumen,
+            'mensaje' => implode("\n", $lineas),
         ]);
 
         $empresa = Empresa::first();
@@ -104,14 +149,22 @@ class LandingController extends Controller
                 Notificacione::create([
                     'empresa_id' => $empresa->id,
                     'usuario_id' => $uid,
-                    'mensaje' => "Nueva solicitud web de {$validated['tipo_servicio']} en {$validated['ubicacion']}.",
+                    'mensaje' => "Nueva solicitud web ({$validated['tipo_servicio']}) de {$validated['nombre']} ({$validated['telefono']}) · Vehículo: {$validated['vehiculo_marca_modelo']} · Origen: {$validated['ubicacion']}.",
                     'canal' => 'sistema_push',
                     'estado' => 'pendiente',
                 ]);
             }
+
+            app(\App\Services\WhatsAppService::class)->enviarTexto(
+                (int) $empresa->id,
+                $validated['telefono'],
+                "SIGESGA: Recibimos tu solicitud de {$validated['tipo_servicio']} para {$validated['vehiculo_marca_modelo']} en {$validated['ubicacion']}. Un asesor se comunicará contigo a la brevedad.",
+                false,
+                $validated['nombre']
+            );
         }
 
-        return redirect()->route('solicitar')->with('success', 'Solicitud enviada correctamente. Nuestro equipo te contactará a la brevedad.');
+        return redirect()->route('solicitar')->with('success', '¡Solicitud recibida! Nuestro equipo ya fue notificado y se pondrá en contacto contigo a la brevedad.');
     }
 
     public function rastrear(Request $request)

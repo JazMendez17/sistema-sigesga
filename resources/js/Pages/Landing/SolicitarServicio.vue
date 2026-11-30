@@ -1,111 +1,308 @@
 <script setup>
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 import { Head, useForm, usePage } from '@inertiajs/vue3'
 import { useTheme } from '@/Composables/useTheme'
+import CookieConsent from '@/Components/CookieConsent.vue'
 
 useTheme()
+
+const props = defineProps({
+  tiposServicio: { type: Array, default: () => [] },
+  empresaContacto: { type: Object, default: () => ({}) },
+})
 
 const page = usePage()
 const flashSuccess = computed(() => page.props.flash?.success || '')
 const authUser = computed(() => page.props.auth?.user || null)
+const ubicandoGps = ref(false)
+const errorGps = ref('')
 
-const form = useForm({
-    nombre: authUser.value?.name || '',
-    telefono: authUser.value?.telefono || '',
-    email: authUser.value?.email || '',
-    ubicacion: '',
-    tipo_servicio: '',
-    descripcion: '',
+const serviciosDisponibles = computed(() => {
+  if (props.tiposServicio?.length) return props.tiposServicio
+  return [
+    'Grúa Plataforma',
+    'Arrastre con Gancho',
+    'Asistencia Vial',
+    'Cambio de Llantas',
+    'Paso de Corriente',
+    'Cerrajería Automotriz',
+  ]
 })
 
+const form = useForm({
+  nombre: authUser.value?.name || '',
+  telefono: authUser.value?.telefono || '',
+  email: authUser.value?.email || '',
+  tipo_servicio: '',
+  urgencia: 'Emergencia inmediata',
+  vehiculo_marca_modelo: '',
+  vehiculo_anio_color: '',
+  vehiculo_placas: '',
+  condicion_vehiculo: 'Rueda libre (puede rodar)',
+  aseguradora: '',
+  ubicacion: '',
+  destino: '',
+  descripcion: '',
+  acepta_terminos: false,
+})
+
+function obtenerUbicacionActual() {
+  errorGps.value = ''
+  if (!navigator.geolocation) {
+    errorGps.value = 'Tu navegador no permite geolocalización automática.'
+    return
+  }
+  ubicandoGps.value = true
+  navigator.geolocation.getCurrentPosition(
+    (pos) => {
+      const lat = pos.coords.latitude.toFixed(6)
+      const lng = pos.coords.longitude.toFixed(6)
+      const coords = `GPS: ${lat}, ${lng}`
+      form.ubicacion = form.ubicacion ? `${form.ubicacion} (${coords})` : coords
+      ubicandoGps.value = false
+    },
+    () => {
+      errorGps.value = 'No se pudo obtener tu ubicación. Escríbela manualmente.'
+      ubicandoGps.value = false
+    },
+    { enableHighAccuracy: true, timeout: 10000 }
+  )
+}
+
 const submitForm = () => {
-    form.post(route('solicitar.store'), {
-        onSuccess: () => form.reset(),
-    })
+  form.post(route('solicitar.store'), {
+    preserveScroll: true,
+    onSuccess: () => {
+      form.reset('tipo_servicio', 'vehiculo_marca_modelo', 'vehiculo_anio_color', 'vehiculo_placas', 'aseguradora', 'ubicacion', 'destino', 'descripcion', 'acepta_terminos')
+    },
+  })
 }
 </script>
 
 <template>
-    <!-- Formulario público de solicitud de servicio -->
-    <Head title="Solicitar Servicio - SIGESGA" />
+  <Head title="Solicitar Servicio de Grúa - SIGESGA" />
+  <CookieConsent />
 
-    <div class="min-h-screen bg-[var(--color-bg,#E8EDF2)] flex items-center justify-center p-4">
-        <div class="max-w-lg w-full">
-            <div class="p-8 rounded-3xl bg-[var(--color-bg,#E8EDF2)] shadow-[8px_8px_16px_#d0d5da,-8px_-8px_16px_#ffffff]">
-                <div class="text-center mb-8">
-                    <h1 class="text-3xl font-bold text-gray-800 mb-2">Solicitar Servicio</h1>
-                    <p class="text-gray-500">Solicita una grúa o asistencia vial de forma rápida.</p>
-                </div>
-
-                <div v-if="flashSuccess" class="mb-6 rounded-2xl bg-emerald-50 border border-emerald-200 p-4 text-sm font-medium text-emerald-800">
-                    {{ flashSuccess }}
-                </div>
-
-                <form @submit.prevent="submitForm" class="space-y-5">
-                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                        <div>
-                            <label class="block text-sm font-medium text-gray-600 mb-1.5">Nombre</label>
-                            <input v-model="form.nombre" type="text"
-                                   class="w-full px-4 py-3 rounded-2xl bg-[var(--color-bg,#E8EDF2)] shadow-[inset_6px_6px_12px_#d0d5da,inset_-6px_-6px_12px_#ffffff] text-[var(--color-text)] placeholder-gray-400 focus:outline-none"
-                                   placeholder="Tu nombre" />
-                            <p v-if="form.errors.nombre" class="mt-1 text-xs text-red-500">{{ form.errors.nombre }}</p>
-                        </div>
-                        <div>
-                            <label class="block text-sm font-medium text-gray-600 mb-1.5">Teléfono</label>
-                            <input v-model="form.telefono" type="tel"
-                                   class="w-full px-4 py-3 rounded-2xl bg-[var(--color-bg,#E8EDF2)] shadow-[inset_6px_6px_12px_#d0d5da,inset_-6px_-6px_12px_#ffffff] text-[var(--color-text)] placeholder-gray-400 focus:outline-none"
-                                   placeholder="55 1234 5678" />
-                            <p v-if="form.errors.telefono" class="mt-1 text-xs text-red-500">{{ form.errors.telefono }}</p>
-                        </div>
-                    </div>
-                    <div>
-                        <label class="block text-sm font-medium text-gray-600 mb-1.5">Correo electrónico (opcional)</label>
-                        <input v-model="form.email" type="email"
-                               class="w-full px-4 py-3 rounded-2xl bg-[var(--color-bg,#E8EDF2)] shadow-[inset_6px_6px_12px_#d0d5da,inset_-6px_-6px_12px_#ffffff] text-[var(--color-text)] placeholder-gray-400 focus:outline-none"
-                               placeholder="tu@correo.com" />
-                        <p v-if="form.errors.email" class="mt-1 text-xs text-red-500">{{ form.errors.email }}</p>
-                    </div>
-                    <div>
-                        <label class="block text-sm font-medium text-gray-600 mb-1.5">Ubicación *</label>
-                        <input v-model="form.ubicacion" type="text" required
-                               class="w-full px-5 py-3.5 rounded-2xl bg-[var(--color-bg,#E8EDF2)] shadow-[inset_6px_6px_12px_#d0d5da,inset_-6px_-6px_12px_#ffffff] text-[var(--color-text)] placeholder-gray-400 focus:outline-none"
-                               placeholder="Calle, colonia, referencia" />
-                        <p v-if="form.errors.ubicacion" class="mt-1 text-xs text-red-500">{{ form.errors.ubicacion }}</p>
-                    </div>
-                    <div>
-                        <label class="block text-sm font-medium text-gray-600 mb-1.5">Tipo de Servicio *</label>
-                        <select v-model="form.tipo_servicio" required
-                                class="w-full px-5 py-3.5 rounded-2xl bg-[var(--color-bg,#E8EDF2)] shadow-[inset_6px_6px_12px_#d0d5da,inset_-6px_-6px_12px_#ffffff] text-[var(--color-text)] focus:outline-none">
-                            <option value="">Selecciona un servicio</option>
-                            <option>Grúa Ligera</option>
-                            <option>Grúa Pesada</option>
-                            <option>Asistencia Vial</option>
-                            <option>Cambio de Llantas</option>
-                            <option>Carga de Batería</option>
-                            <option>Cerrajería Automotriz</option>
-                        </select>
-                        <p v-if="form.errors.tipo_servicio" class="mt-1 text-xs text-red-500">{{ form.errors.tipo_servicio }}</p>
-                    </div>
-                    <div>
-                        <label class="block text-sm font-medium text-gray-600 mb-1.5">Descripción</label>
-                        <textarea v-model="form.descripcion" rows="4"
-                                  class="w-full px-5 py-3.5 rounded-2xl bg-[var(--color-bg,#E8EDF2)] shadow-[inset_6px_6px_12px_#d0d5da,inset_-6px_-6px_12px_#ffffff] text-[var(--color-text)] placeholder-gray-400 focus:outline-none resize-none"
-                                  placeholder="Describe tu situación..."></textarea>
-                        <p v-if="form.errors.descripcion" class="mt-1 text-xs text-red-500">{{ form.errors.descripcion }}</p>
-                    </div>
-                    <button type="submit" :disabled="form.processing"
-                            class="w-full py-3.5 rounded-2xl text-sm font-semibold text-white transition-all duration-200 shadow-[6px_6px_12px_#d0d5da,-6px_-6px_12px_#ffffff] hover:shadow-[8px_8px_16px_#c9ced3,-8px_-8px_16px_#ffffff] disabled:opacity-50"
-                            :style="{ backgroundColor: 'var(--color-primary, #4F46E5)' }">
-                        {{ form.processing ? 'Enviando...' : 'Enviar Solicitud' }}
-                    </button>
-                </form>
-
-                <div class="mt-6 text-center">
-                    <a :href="authUser ? '/panel/mis-cotizaciones' : '/'" class="text-sm text-gray-500 hover:text-[var(--color-text)] transition-colors">
-                        {{ authUser ? '← Volver a Mis Cotizaciones' : '← Volver al inicio' }}
-                    </a>
-                </div>
-            </div>
+  <div class="min-h-screen bg-[var(--color-bg,#E8EDF2)] py-8 px-4 sm:px-6 lg:px-8">
+    <div class="mx-auto max-w-6xl space-y-6">
+      <!-- Encabezado superior -->
+      <div class="flex flex-wrap items-center justify-between gap-4 rounded-3xl bg-white/80 px-6 py-4 shadow-md border border-white/60">
+        <div class="flex items-center gap-3">
+          <div
+            class="flex h-11 w-11 items-center justify-center rounded-2xl text-white font-bold text-lg shadow-md"
+            :style="{ backgroundColor: 'var(--color-primary, #4F46E5)' }"
+          >
+            S
+          </div>
+          <div>
+            <p class="text-xs font-semibold uppercase tracking-wider text-gray-400">Central de Asistencia Vial 24/7</p>
+            <h1 class="text-xl font-bold text-gray-800">{{ empresaContacto?.nombre || 'SIGESGA' }} — Solicitud de Servicio</h1>
+          </div>
         </div>
+        <div class="flex items-center gap-3">
+          <a
+            href="/rastrear"
+            class="rounded-xl border border-gray-200 bg-white px-4 py-2 text-xs font-semibold text-gray-700 hover:bg-gray-50 transition"
+          >
+            Rastrear folio
+          </a>
+          <a
+            :href="authUser ? '/panel/mis-cotizaciones' : '/'"
+            class="rounded-xl bg-gray-100 px-4 py-2 text-xs font-semibold text-gray-700 hover:bg-gray-200 transition"
+          >
+            {{ authUser ? '← Mi Panel' : '← Inicio' }}
+          </a>
+        </div>
+      </div>
+
+      <div v-if="flashSuccess" class="rounded-2xl border border-emerald-200 bg-emerald-50 p-5 text-sm font-medium text-emerald-800 shadow-sm flex items-start gap-3">
+        <svg class="h-5 w-5 shrink-0 text-emerald-600 mt-0.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" /></svg>
+        <div>
+          <p class="font-bold">Solicitud registrada correctamente</p>
+          <p class="mt-0.5 text-emerald-700">{{ flashSuccess }}</p>
+        </div>
+      </div>
+
+      <div class="grid grid-cols-1 gap-6 lg:grid-cols-3">
+        <!-- Columna principal: Formulario real de solicitud -->
+        <form @submit.prevent="submitForm" class="lg:col-span-2 space-y-6 rounded-3xl bg-white/90 p-6 sm:p-8 shadow-xl border border-white">
+          <!-- 1. Datos de contacto -->
+          <div class="space-y-4">
+            <div class="flex items-center gap-2 border-b border-gray-100 pb-2">
+              <span class="flex h-6 w-6 items-center justify-center rounded-full text-xs font-bold text-white" :style="{ backgroundColor: 'var(--color-primary, #4F46E5)' }">1</span>
+              <h2 class="text-base font-bold text-gray-800">Datos de Contacto</h2>
+            </div>
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div>
+                <label class="block text-xs font-semibold uppercase text-gray-500 mb-1.5">Nombre completo *</label>
+                <input v-model="form.nombre" type="text" required placeholder="Ej. Carlos Méndez"
+                  class="w-full rounded-2xl bg-[#EEF2F7] px-4 py-3 text-sm text-gray-800 shadow-[inset_4px_4px_8px_#d0d5da,inset_-4px_-4px_8px_#ffffff] focus:outline-none focus:ring-2 focus:ring-indigo-300" />
+                <p v-if="form.errors.nombre" class="mt-1 text-xs text-red-500">{{ form.errors.nombre }}</p>
+              </div>
+              <div>
+                <label class="block text-xs font-semibold uppercase text-gray-500 mb-1.5">Teléfono / WhatsApp *</label>
+                <input v-model="form.telefono" type="tel" required placeholder="10 dígitos (ej. 5512345678)"
+                  class="w-full rounded-2xl bg-[#EEF2F7] px-4 py-3 text-sm text-gray-800 shadow-[inset_4px_4px_8px_#d0d5da,inset_-4px_-4px_8px_#ffffff] focus:outline-none focus:ring-2 focus:ring-indigo-300" />
+                <p v-if="form.errors.telefono" class="mt-1 text-xs text-red-500">{{ form.errors.telefono }}</p>
+              </div>
+              <div>
+                <label class="block text-xs font-semibold uppercase text-gray-500 mb-1.5">Correo electrónico</label>
+                <input v-model="form.email" type="email" placeholder="tu@correo.com"
+                  class="w-full rounded-2xl bg-[#EEF2F7] px-4 py-3 text-sm text-gray-800 shadow-[inset_4px_4px_8px_#d0d5da,inset_-4px_-4px_8px_#ffffff] focus:outline-none focus:ring-2 focus:ring-indigo-300" />
+                <p v-if="form.errors.email" class="mt-1 text-xs text-red-500">{{ form.errors.email }}</p>
+              </div>
+              <div>
+                <label class="block text-xs font-semibold uppercase text-gray-500 mb-1.5">Aseguradora (si aplica)</label>
+                <input v-model="form.aseguradora" type="text" placeholder="Ej. GNP, Qualitas o dejar vacío si es particular"
+                  class="w-full rounded-2xl bg-[#EEF2F7] px-4 py-3 text-sm text-gray-800 shadow-[inset_4px_4px_8px_#d0d5da,inset_-4px_-4px_8px_#ffffff] focus:outline-none focus:ring-2 focus:ring-indigo-300" />
+              </div>
+            </div>
+          </div>
+
+          <!-- 2. Datos del vehículo -->
+          <div class="space-y-4">
+            <div class="flex items-center gap-2 border-b border-gray-100 pb-2">
+              <span class="flex h-6 w-6 items-center justify-center rounded-full text-xs font-bold text-white" :style="{ backgroundColor: 'var(--color-primary, #4F46E5)' }">2</span>
+              <h2 class="text-base font-bold text-gray-800">Datos del Vehículo</h2>
+            </div>
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div>
+                <label class="block text-xs font-semibold uppercase text-gray-500 mb-1.5">Marca y modelo *</label>
+                <input v-model="form.vehiculo_marca_modelo" type="text" required placeholder="Ej. Nissan Versa, Honda CR-V"
+                  class="w-full rounded-2xl bg-[#EEF2F7] px-4 py-3 text-sm text-gray-800 shadow-[inset_4px_4px_8px_#d0d5da,inset_-4px_-4px_8px_#ffffff] focus:outline-none focus:ring-2 focus:ring-indigo-300" />
+                <p v-if="form.errors.vehiculo_marca_modelo" class="mt-1 text-xs text-red-500">{{ form.errors.vehiculo_marca_modelo }}</p>
+              </div>
+              <div>
+                <label class="block text-xs font-semibold uppercase text-gray-500 mb-1.5">Año y color</label>
+                <input v-model="form.vehiculo_anio_color" type="text" placeholder="Ej. 2021 Gris plata"
+                  class="w-full rounded-2xl bg-[#EEF2F7] px-4 py-3 text-sm text-gray-800 shadow-[inset_4px_4px_8px_#d0d5da,inset_-4px_-4px_8px_#ffffff] focus:outline-none focus:ring-2 focus:ring-indigo-300" />
+              </div>
+              <div>
+                <label class="block text-xs font-semibold uppercase text-gray-500 mb-1.5">Placas</label>
+                <input v-model="form.vehiculo_placas" type="text" placeholder="Ej. ABC-123-D"
+                  class="w-full rounded-2xl bg-[#EEF2F7] px-4 py-3 text-sm uppercase text-gray-800 shadow-[inset_4px_4px_8px_#d0d5da,inset_-4px_-4px_8px_#ffffff] focus:outline-none focus:ring-2 focus:ring-indigo-300" />
+              </div>
+              <div>
+                <label class="block text-xs font-semibold uppercase text-gray-500 mb-1.5">Condición del vehículo</label>
+                <select v-model="form.condicion_vehiculo"
+                  class="w-full rounded-2xl bg-[#EEF2F7] px-4 py-3 text-sm text-gray-800 shadow-[inset_4px_4px_8px_#d0d5da,inset_-4px_-4px_8px_#ffffff] focus:outline-none focus:ring-2 focus:ring-indigo-300">
+                  <option>Rueda libre (puede rodar)</option>
+                  <option>Llantas bloqueadas / transmisión trabada</option>
+                  <option>Siniestrado / choque</option>
+                  <option>En estacionamiento subterráneo o sótano</option>
+                  <option>Solo requiere asistencia en sitio</option>
+                </select>
+              </div>
+            </div>
+          </div>
+
+          <!-- 3. Servicio y ubicaciones -->
+          <div class="space-y-4">
+            <div class="flex items-center gap-2 border-b border-gray-100 pb-2">
+              <span class="flex h-6 w-6 items-center justify-center rounded-full text-xs font-bold text-white" :style="{ backgroundColor: 'var(--color-primary, #4F46E5)' }">3</span>
+              <h2 class="text-base font-bold text-gray-800">Servicio y Ubicación</h2>
+            </div>
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div>
+                <label class="block text-xs font-semibold uppercase text-gray-500 mb-1.5">Tipo de servicio *</label>
+                <select v-model="form.tipo_servicio" required
+                  class="w-full rounded-2xl bg-[#EEF2F7] px-4 py-3 text-sm text-gray-800 shadow-[inset_4px_4px_8px_#d0d5da,inset_-4px_-4px_8px_#ffffff] focus:outline-none focus:ring-2 focus:ring-indigo-300">
+                  <option value="">Selecciona un servicio...</option>
+                  <option v-for="srv in serviciosDisponibles" :key="srv" :value="srv">{{ srv }}</option>
+                </select>
+                <p v-if="form.errors.tipo_servicio" class="mt-1 text-xs text-red-500">{{ form.errors.tipo_servicio }}</p>
+              </div>
+              <div>
+                <label class="block text-xs font-semibold uppercase text-gray-500 mb-1.5">Urgencia</label>
+                <select v-model="form.urgencia"
+                  class="w-full rounded-2xl bg-[#EEF2F7] px-4 py-3 text-sm text-gray-800 shadow-[inset_4px_4px_8px_#d0d5da,inset_-4px_-4px_8px_#ffffff] focus:outline-none focus:ring-2 focus:ring-indigo-300">
+                  <option>Emergencia inmediata</option>
+                  <option>Programado para hoy</option>
+                  <option>Solo cotización previa</option>
+                </select>
+              </div>
+            </div>
+
+            <div>
+              <div class="flex items-center justify-between mb-1.5">
+                <label class="block text-xs font-semibold uppercase text-gray-500">Ubicación de origen *</label>
+                <button type="button" @click="obtenerUbicacionActual" :disabled="ubicandoGps"
+                  class="text-xs font-semibold text-indigo-600 hover:text-indigo-800 disabled:opacity-50">
+                  {{ ubicandoGps ? 'Obteniendo GPS...' : '📍 Usar mi ubicación actual' }}
+                </button>
+              </div>
+              <input v-model="form.ubicacion" type="text" required placeholder="Calle, número, colonia, municipio y referencias"
+                class="w-full rounded-2xl bg-[#EEF2F7] px-4 py-3 text-sm text-gray-800 shadow-[inset_4px_4px_8px_#d0d5da,inset_-4px_-4px_8px_#ffffff] focus:outline-none focus:ring-2 focus:ring-indigo-300" />
+              <p v-if="errorGps" class="mt-1 text-xs text-amber-600">{{ errorGps }}</p>
+              <p v-if="form.errors.ubicacion" class="mt-1 text-xs text-red-500">{{ form.errors.ubicacion }}</p>
+            </div>
+
+            <div>
+              <label class="block text-xs font-semibold uppercase text-gray-500 mb-1.5">Dirección de destino (opcional)</label>
+              <input v-model="form.destino" type="text" placeholder="Taller, agencia o domicilio de entrega"
+                class="w-full rounded-2xl bg-[#EEF2F7] px-4 py-3 text-sm text-gray-800 shadow-[inset_4px_4px_8px_#d0d5da,inset_-4px_-4px_8px_#ffffff] focus:outline-none focus:ring-2 focus:ring-indigo-300" />
+            </div>
+
+            <div>
+              <label class="block text-xs font-semibold uppercase text-gray-500 mb-1.5">Observaciones adicionales</label>
+              <textarea v-model="form.descripcion" rows="3" placeholder="Detalles útiles para el operador (altura de acceso, falla presentada, horario preferido...)"
+                class="w-full rounded-2xl bg-[#EEF2F7] px-4 py-3 text-sm text-gray-800 shadow-[inset_4px_4px_8px_#d0d5da,inset_-4px_-4px_8px_#ffffff] focus:outline-none focus:ring-2 focus:ring-indigo-300 resize-none"></textarea>
+            </div>
+          </div>
+
+          <!-- Aceptación de términos -->
+          <div class="rounded-2xl border border-gray-200 bg-gray-50/80 p-4 space-y-1">
+            <label class="flex items-start gap-3 cursor-pointer text-xs text-gray-600">
+              <input v-model="form.acepta_terminos" type="checkbox" class="mt-0.5 h-4 w-4 rounded border-gray-300 text-indigo-600 focus:ring-indigo-500" />
+              <span>
+                Acepto el <strong>Aviso de Privacidad y Términos de Servicio</strong>, y autorizo que <strong>{{ empresaContacto?.nombre || 'SIGESGA' }}</strong> me contacte por teléfono, correo o WhatsApp para dar seguimiento y cotizar mi solicitud.
+              </span>
+            </label>
+            <p v-if="form.errors.acepta_terminos" class="text-xs text-red-500 pl-7">{{ form.errors.acepta_terminos }}</p>
+          </div>
+
+          <button type="submit" :disabled="form.processing"
+            class="w-full rounded-2xl py-3.5 text-sm font-bold text-white shadow-lg transition hover:opacity-95 disabled:opacity-50"
+            :style="{ backgroundColor: 'var(--color-primary, #4F46E5)' }">
+            {{ form.processing ? 'Enviando solicitud...' : 'Enviar Solicitud de Servicio' }}
+          </button>
+        </form>
+
+        <!-- Columna lateral: Resumen y cómo funciona -->
+        <div class="space-y-5">
+          <div class="rounded-3xl bg-white/90 p-6 shadow-lg border border-white space-y-4">
+            <h3 class="text-base font-bold text-gray-800">Resumen de tu Solicitud</h3>
+            <div class="space-y-2.5 text-sm">
+              <div class="flex justify-between gap-2"><span class="text-gray-500">Servicio:</span><strong class="text-gray-800 text-right">{{ form.tipo_servicio || 'Por seleccionar' }}</strong></div>
+              <div class="flex justify-between gap-2"><span class="text-gray-500">Urgencia:</span><span class="font-medium text-amber-700 text-right">{{ form.urgencia }}</span></div>
+              <div class="flex justify-between gap-2"><span class="text-gray-500">Vehículo:</span><span class="font-medium text-gray-800 text-right">{{ form.vehiculo_marca_modelo || '—' }}</span></div>
+              <div class="flex justify-between gap-2"><span class="text-gray-500">Cobertura:</span><span class="font-medium text-gray-800 text-right">{{ form.aseguradora || 'Particular' }}</span></div>
+            </div>
+            <div v-if="form.ubicacion" class="rounded-2xl bg-[#EEF2F7] p-3 text-xs text-gray-700">
+              <p class="font-semibold text-gray-500 uppercase mb-0.5">Origen</p>
+              <p>{{ form.ubicacion }}</p>
+            </div>
+            <div v-if="form.destino" class="rounded-2xl bg-[#EEF2F7] p-3 text-xs text-gray-700">
+              <p class="font-semibold text-gray-500 uppercase mb-0.5">Destino</p>
+              <p>{{ form.destino }}</p>
+            </div>
+          </div>
+
+          <div class="rounded-3xl p-6 text-white shadow-lg space-y-4" style="background: linear-gradient(135deg, var(--color-primary, #4F46E5), var(--color-secondary, #7C3AED));">
+            <h3 class="text-base font-bold">¿Cómo funciona?</h3>
+            <ol class="space-y-3 text-xs leading-relaxed opacity-95">
+              <li class="flex gap-2.5"><span class="font-bold">1.</span><span>Envías los datos de tu vehículo y ubicación exacta.</span></li>
+              <li class="flex gap-2.5"><span class="font-bold">2.</span><span>Nuestro equipo de cotización recibe el aviso al instante y te envía el presupuesto por correo y WhatsApp.</span></li>
+              <li class="flex gap-2.5"><span class="font-bold">3.</span><span>Al aprobar, asignamos operador y unidad con seguimiento en tiempo real mediante folio.</span></li>
+            </ol>
+            <div v-if="empresaContacto?.telefono || empresaContacto?.email" class="border-t border-white/20 pt-3 text-xs space-y-1">
+              <p class="font-semibold uppercase opacity-80">Atención directa</p>
+              <p v-if="empresaContacto?.telefono">Tel: {{ empresaContacto.telefono }}</p>
+              <p v-if="empresaContacto?.email">{{ empresaContacto.email }}</p>
+            </div>
+          </div>
+        </div>
+      </div>
     </div>
+  </div>
 </template>
