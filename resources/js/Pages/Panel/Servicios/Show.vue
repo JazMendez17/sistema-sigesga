@@ -13,8 +13,8 @@ const esOperador = computed(() => page.props.auth?.user?.rol === 'operador')
 const puedeOperar = computed(() => ['superadmin', 'admin', 'cotizador', 'operador'].includes(page.props.auth?.user?.rol))
 const rutaRegreso = computed(() => page.props.auth?.user?.rol === 'cliente' ? 'panel.cliente.cotizaciones' : 'panel.servicios.index')
 
-const RADIO_MAXIMO_METROS = 3
-const MAX_COMPENSACION_ACCURACY = 1000
+const RADIO_GPS_PRECISO_METROS = 100
+const RADIO_WIFI_LAPTOP_METROS = 650
 const verificandoGps = ref(false)
 const alertaDistancia = ref('')
 const mostrarModal = ref(false)
@@ -84,15 +84,16 @@ async function validarCercaniaOperador(estadoObjetivo) {
 
     if (targetLat !== null && targetLat !== undefined && targetLng !== null && targetLng !== undefined) {
       const dist = calcularDistanciaMetros(coords.lat, coords.lng, Number(targetLat), Number(targetLng))
-      const margenAccuracy = Math.min(Math.max(coords.accuracy || 0, 0), MAX_COMPENSACION_ACCURACY)
-      const distEfectiva = Math.max(0, dist - margenAccuracy)
+      const accuracy = Math.max(coords.accuracy || 0, 0)
+      // Celular con GPS real (accuracy <= 30m): radio 100m; laptop/Wi-Fi o baja precisión (>30m): radio 650m
+      const radioPermitido = accuracy > 30 ? Math.max(RADIO_WIFI_LAPTOP_METROS, Math.min(accuracy, 1000)) : RADIO_GPS_PRECISO_METROS
 
-      if (distEfectiva > RADIO_MAXIMO_METROS) {
+      if (dist > radioPermitido) {
         const distTexto = dist >= 1000 ? `${(dist / 1000).toFixed(2)} km` : `${dist.toFixed(1)} m`
-        const accTexto = coords.accuracy > 0 ? ` · precisión GPS ±${Math.round(coords.accuracy)} m` : ''
+        const accTexto = accuracy > 0 ? ` · precisión ±${Math.round(accuracy)} m` : ''
         const msg = esOrigen
-          ? `Acércate al origen, estás demasiado lejos (${distTexto}${accTexto}). Debes estar a máximo ${RADIO_MAXIMO_METROS} metros del punto indicado por el cliente.`
-          : `Acércate al destino, estás demasiado lejos (${distTexto}${accTexto}). Debes estar a máximo ${RADIO_MAXIMO_METROS} metros del punto indicado por el cliente.`
+          ? `Acércate al origen, estás demasiado lejos (${distTexto}${accTexto}).`
+          : `Acércate al destino, estás demasiado lejos (${distTexto}${accTexto}).`
         alertaDistancia.value = msg
         showValidationErrors([msg])
         return { ok: false, coords }
@@ -222,7 +223,7 @@ const botonFlujo = {
               <span>{{ alertaDistancia }}</span>
             </div>
             <div v-if="esOperador && esActivo && servicio?.estatus !== 'asignado'" class="flex flex-wrap items-center justify-between gap-2 rounded-2xl bg-indigo-50/80 border border-indigo-100 px-3.5 py-2.5 text-xs text-indigo-800">
-              <span>📍 Verificación GPS activa: al marcar llegada o finalización debes estar a máximo {{ RADIO_MAXIMO_METROS }} metros del punto del cliente.</span>
+              <span>📍 Verificación GPS activa: se valida que te encuentres cerca del punto indicado por el cliente al marcar llegada o finalización.</span>
               <a v-if="servicio?.maps_url" :href="servicio.maps_url" target="_blank" rel="noopener noreferrer" class="font-bold underline hover:text-indigo-950 shrink-0">
                 Abrir ruta en Maps
               </a>

@@ -338,18 +338,17 @@ class ServiciosController extends Controller
 
             if ($targetLat !== null && $targetLng !== null) {
                 $distancia = $maps->distanciaMetros((float) $opLat, (float) $opLng, (float) $targetLat, (float) $targetLng);
-                $accuracy = is_numeric($request->input('operador_accuracy')) ? (float) $request->input('operador_accuracy') : 0.0;
-                $margenAccuracy = min(max($accuracy, 0.0), 1000.0);
-                $distanciaEfectiva = max(0.0, $distancia - $margenAccuracy);
+                $accuracy = is_numeric($request->input('operador_accuracy')) ? max((float) $request->input('operador_accuracy'), 0.0) : 0.0;
+                $radioPermitido = $accuracy > 30.0 ? max(650.0, min($accuracy, 1000.0)) : 100.0;
 
-                if ($distanciaEfectiva > 3.0) {
+                if ($distancia > $radioPermitido) {
                     $distTexto = $distancia >= 1000
                         ? number_format($distancia / 1000, 2) . ' km'
                         : number_format($distancia, 1) . ' m';
-                    $accTexto = $accuracy > 0 ? ' · precisión GPS ±' . round($accuracy) . ' m' : '';
+                    $accTexto = $accuracy > 0 ? ' · precisión ±' . round($accuracy) . ' m' : '';
                     $puntoLabel = $esOrigen ? 'origen' : 'destino';
 
-                    return back()->with('error', "Acércate al {$puntoLabel}, estás demasiado lejos ({$distTexto}{$accTexto}). Debes estar a máximo 3 metros del punto indicado por el cliente.");
+                    return back()->with('error', "Acércate al {$puntoLabel}, estás demasiado lejos ({$distTexto}{$accTexto}).");
                 }
             }
         }
